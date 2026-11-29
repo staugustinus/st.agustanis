@@ -16,7 +16,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { formatNumber } from '../data/readingPlan';
+import { formatNumber, getTodayDateString } from '../data/readingPlan';
 import type {
   AppConfig,
   DayPlan,
@@ -83,6 +83,16 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
   const [activeTab, setActiveTab] = useState<SideMenuTab>(initialTab);
   const [visibleCount, setVisibleCount] = useState(LEADERBOARD_PAGE_SIZE);
   const [refreshing, setRefreshing] = useState(false);
+  const refreshStorageKey = `yalla_lb_refresh_date_v1:${activeUser.id}`;
+  const [lastManualRefreshDate, setLastManualRefreshDate] = useState<string>(() => {
+    try {
+      return typeof window !== 'undefined'
+        ? localStorage.getItem(`yalla_lb_refresh_date_v1:${activeUser.id}`) || ''
+        : '';
+    } catch {
+      return '';
+    }
+  });
   const [selectedQuizId, setSelectedQuizId] = useState<string | null>(null);
   const [quizCategoryFilter, setQuizCategoryFilter] = useState<'all' | QuizCategory>('all');
   const [selectedGameId, setSelectedGameId] = useState<GameId>('star_catcher');
@@ -92,8 +102,13 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
+      try {
+        setLastManualRefreshDate(localStorage.getItem(refreshStorageKey) || '');
+      } catch {
+        setLastManualRefreshDate('');
+      }
     }
-  }, [isOpen, initialTab]);
+  }, [isOpen, initialTab, refreshStorageKey]);
 
   const activeUserBreakdown = useMemo(
     () => calculateUserPointsBreakdown(activeUser, config),
@@ -179,10 +194,26 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
 
   if (!isOpen) return null;
 
+  const todayDateStr = getTodayDateString();
+  const refreshedToday = lastManualRefreshDate === todayDateStr;
+
   const handleRefresh = async () => {
+    if (refreshing || refreshedToday) return;
     setRefreshing(true);
-    await onRefreshLeaderboard();
-    setRefreshing(false);
+    try {
+      const ok = await onRefreshLeaderboard();
+      if (ok) {
+        const usedOn = getTodayDateString();
+        setLastManualRefreshDate(usedOn);
+        try {
+          localStorage.setItem(refreshStorageKey, usedOn);
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const getAnswerForQuestion = (qSource: 'gospel' | 'custom', qId: string): number | undefined => {
@@ -362,17 +393,48 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
                   </div>
                   <div>
                     {lang === 'ar' ? 'مرتب حسب الأعلى نقاطاً' : 'Sorted by highest points'}
+                    {' · '}
+                    <span className={refreshedToday ? 'text-amber-600 dark:text-amber-400 font-semibold' : ''}>
+                      {lang === 'ar'
+                        ? refreshedToday
+                          ? 'التحديث اليدوي: ١/١ اليوم'
+                          : 'التحديث اليدوي: مرة يومياً'
+                        : refreshedToday
+                        ? 'Refresh: 1/1 used today'
+                        : 'Refresh: 1/day'}
+                    </span>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={handleRefresh}
-                  disabled={refreshing}
+                  disabled={refreshing || refreshedToday}
+                  title={
+                    refreshedToday
+                      ? lang === 'ar'
+                        ? 'تم استخدام التحديث اليدوي اليوم — متاح مرة واحدة يومياً'
+                        : 'Daily refresh already used today (once per day)'
+                      : lang === 'ar'
+                      ? 'تحديث قائمة المتسابقين (مرة واحدة يومياً)'
+                      : 'Refresh leaderboard (once per day)'
+                  }
                   aria-label={lang === 'ar' ? 'تحديث قائمة المتسابقين' : 'Refresh leaderboard'}
-                  className="min-h-[40px] px-3 app-control border border-stone-200 dark:border-white/15 bg-white dark:bg-white/5 hover:bg-stone-100 dark:hover:bg-white/10 text-xs font-bold text-stone-700 dark:text-stone-200 flex items-center gap-1.5 cursor-pointer shrink-0"
+                  className={`min-h-[40px] px-3 app-control border text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors ${
+                    refreshedToday
+                      ? 'border-stone-200 dark:border-white/10 bg-stone-100 dark:bg-white/5 text-stone-400 dark:text-stone-500 cursor-not-allowed'
+                      : 'border-stone-200 dark:border-white/15 bg-white dark:bg-white/5 hover:bg-stone-100 dark:hover:bg-white/10 text-stone-700 dark:text-stone-200 cursor-pointer'
+                  }`}
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                  <span>{lang === 'ar' ? 'تحديث' : 'Refresh'}</span>
+                  <span>
+                    {refreshedToday
+                      ? lang === 'ar'
+                        ? 'تم التحديث اليوم'
+                        : 'Updated today'
+                      : lang === 'ar'
+                      ? 'تحديث'
+                      : 'Refresh'}
+                  </span>
                 </button>
               </div>
 
