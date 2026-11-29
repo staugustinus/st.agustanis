@@ -640,15 +640,27 @@ const BOOK_OFFSET: Record<GospelKey, number> = {
   john: 1,
 };
 
-export function getChapterQuestion(book: GospelKey, chapter: number): ChapterQuestion {
+export function getChapterQuestion(
+  book: GospelKey,
+  chapter: number,
+  overrides?: Record<string, ChapterQuestion & { disabled?: boolean }>
+): ChapterQuestion {
   const key = `${book}-${chapter}`;
-  const raw = CHAPTER_QUESTIONS[key] || {
-    questionAr: 'هل قرأت هذا الأصحاح بتأمل وتركيز؟',
-    optionsAr: ['نعم، قرأت الأصحاح بالكامل', 'لم أبدأ القراءة بعد', 'سأقرأه لاحقاً'],
-    questionEn: 'Did you read this chapter attentively?',
-    optionsEn: ['Yes, I read the whole chapter', 'Not yet', 'I will read it later'],
-    correctIndex: 0,
-  };
+  const override = overrides?.[key];
+  const raw =
+    override && !override.disabled
+      ? override
+      : CHAPTER_QUESTIONS[key] || {
+          questionAr: 'هل قرأت هذا الأصحاح بتأمل وتركيز؟',
+          optionsAr: ['نعم، قرأت الأصحاح بالكامل', 'لم أبدأ القراءة بعد', 'سأقرأه لاحقاً'],
+          questionEn: 'Did you read this chapter attentively?',
+          optionsEn: ['Yes, I read the whole chapter', 'Not yet', 'I will read it later'],
+          correctIndex: 0,
+        };
+
+  if (override && !override.disabled) {
+    return raw;
+  }
 
   // Deterministically rotate choices so the correct option varies across A, B, and C
   const shift = (BOOK_OFFSET[book] + chapter) % raw.optionsAr.length;

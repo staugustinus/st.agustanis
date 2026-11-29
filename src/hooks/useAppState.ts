@@ -3,7 +3,9 @@ import type { User as FirebaseUser } from 'firebase/auth';
 import {
   DEFAULT_CONFIG,
   DEFAULT_ELEMENT_COLORS,
+  DEFAULT_GAMES_CONFIG,
   DEFAULT_LAYOUT_SETTINGS,
+  DEFAULT_QUIZ_POINTS,
   DEFAULT_SECTION_ORDER,
 } from '../data/defaultConfig';
 import {
@@ -24,6 +26,7 @@ import {
 import {
   backfillParticipantsSummaryInCloud,
   createParticipantInCloud,
+  deleteParticipantInCloud,
   fetchAllParticipantsOnce,
   fetchParticipantsSummaryOnce,
   getParticipantDocId,
@@ -45,6 +48,7 @@ import type {
   AppConfig,
   AppState,
   ElementColorsConfig,
+  GameId,
   GospelKey,
   Language,
   PageSectionId,
@@ -53,6 +57,15 @@ import type {
   UserAccount,
 } from '../types';
 import { isValidTripleName, normalizeDigits, normalizeNameKey } from '../utils/digits';
+import {
+  calculateUserPointsBreakdown,
+  getEffectiveExtraQuizzes,
+  getEffectiveGamesConfig,
+  getEffectiveQuizPoints,
+  getGamePlayKey,
+  getGamePlaysToday,
+  POINTS_PER_GAME_WIN,
+} from '../utils/pointsAndQuizzes';
 
 const STORAGE_KEY = 'yalla_negahaz_state_v2';
 const LEGACY_STORAGE_KEY = 'yalla_negahaz_state_v1';
@@ -131,6 +144,7 @@ function mergeConfig(
             descriptionEn: '',
             rewardAr: '',
             rewardEn: '',
+            pointsPerQuestion: 10,
             questions: [],
           }),
           ...incoming.competition,
@@ -139,6 +153,32 @@ function mergeConfig(
             : base.competition?.questions || [],
         }
       : base.competition,
+    games: incoming.games
+      ? getEffectiveGamesConfig({ ...base, games: incoming.games })
+      : base.games || DEFAULT_GAMES_CONFIG,
+    extraQuizzes: (() => {
+      const resolved =
+        Array.isArray(incoming.extraQuizzes) && incoming.extraQuizzes.length > 0
+          ? incoming.extraQuizzes
+          : base.extraQuizzes || getEffectiveExtraQuizzes();
+      const servantDeletedMed =
+        typeof window !== 'undefined' &&
+        localStorage.getItem('yalla_servant_deleted_med_gk') === '1';
+      if (!servantDeletedMed && !resolved.some((q) => q.id.startsWith('gk_med_'))) {
+        const defaultMed = getEffectiveExtraQuizzes().filter((q) =>
+          q.id.startsWith('gk_med_')
+        );
+        return [...resolved, ...defaultMed];
+      }
+      return resolved;
+    })(),
+    chapterQuestionOverrides:
+      incoming.chapterQuestionOverrides !== undefined
+        ? incoming.chapterQuestionOverrides
+        : base.chapterQuestionOverrides || {},
+    quizPoints: incoming.quizPoints
+      ? getEffectiveQuizPoints({ ...base, quizPoints: incoming.quizPoints })
+      : base.quizPoints || DEFAULT_QUIZ_POINTS,
   };
 }
 
@@ -251,7 +291,7 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-export function useAppState(monitoringOpen = false) {
+export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
   const [state, setState] = useState<AppState>(createInitialState);
   const [adminUser, setAdminUser] = useState<FirebaseUser | null>(null);
   const [cloudUsers, setCloudUsers] = useState<UserAccount[]>([]);
@@ -364,13 +404,12 @@ export function useAppState(monitoringOpen = false) {
   const summaryCountRef = useRef(0);
   summaryCountRef.current = summaryUsers.length;
 
-  // Fetch sharded progress summary ONLY when Servant/Admin opens the monitoring panel (with 15s cooldown)
+  // Fetch sharded progress summary when Servant/Admin opens monitoring OR any user opens Leaderboard drawer (15s cooldown)
   useEffect(() => {
-    if (!canViewAllUsers) {
-      setSummaryUsers([]);
+    const shouldFetch = leaderboardOpen || (canViewAllUsers && monitoringOpen);
+    if (!shouldFetch) {
       return;
     }
-    if (!monitoringOpen) return;
     const now = Date.now();
     if (now - lastSummaryFetchAtRef.current < 15000 && summaryCountRef.current > 0) {
       return;
@@ -385,7 +424,16 @@ export function useAppState(monitoringOpen = false) {
     return () => {
       cancelled = true;
     };
-  }, [canViewAllUsers, monitoringOpen]);
+  }, [canViewAllUsers, monitoringOpen, leaderboardOpen]);
+
+  const refreshLeaderboard = useCallback(async (): Promise<boolean> => {
+    const sumRes = await fetchParticipantsSummaryOnce();
+    if (sumRes.ok) {
+      lastSummaryFetchAtRef.current = Date.now();
+      setSummaryUsers(sumRes.users);
+    }
+    return sumRes.ok;
+  }, []);
 
   const refreshCloudUsers = useCallback(async (): Promise<boolean> => {
     if (isAdminVerified) {
@@ -403,15 +451,10 @@ export function useAppState(monitoringOpen = false) {
       return allRes.ok;
     }
     if (isServant) {
-      const sumRes = await fetchParticipantsSummaryOnce();
-      if (sumRes.ok) {
-        lastSummaryFetchAtRef.current = Date.now();
-        setSummaryUsers(sumRes.users);
-      }
-      return sumRes.ok;
+      return refreshLeaderboard();
     }
     return false;
-  }, [isAdminVerified, isServant]);
+  }, [isAdminVerified, isServant, refreshLeaderboard]);
 
   // Fallback static public/config.json sync when newer
   useEffect(() => {
@@ -637,7 +680,7 @@ export function useAppState(monitoringOpen = false) {
   }, []);
 
   const scheduleCloudSync = useCallback(
-    (user: UserAccount, needsSummary = true) => {
+    (user: UserAccount, needsSummary = true, immediate = false) => {
       const prevNeedsSummary = pendingSyncRef.current?.needsSummary || false;
       pendingSyncRef.current = {
         user,
@@ -646,9 +689,13 @@ export function useAppState(monitoringOpen = false) {
       if (syncTimerRef.current) {
         window.clearTimeout(syncTimerRef.current);
       }
+      if (immediate) {
+        flushPendingCloudSync();
+        return;
+      }
       syncTimerRef.current = window.setTimeout(() => {
         flushPendingCloudSync();
-      }, 1500);
+      }, 1200);
     },
     [flushPendingCloudSync]
   );
@@ -731,6 +778,11 @@ export function useAppState(monitoringOpen = false) {
         passedChapters: {},
         checkedPractices: {},
         competitionAnswers: {},
+        quizAnswers: {},
+        dailyGamePlays: {},
+        gameWins: 0,
+        gamePoints: 0,
+        points: 0,
         readerFontSize: 21,
         planStartDate: effectiveStart,
         createdAt: nowIso,
@@ -795,6 +847,21 @@ export function useAppState(monitoringOpen = false) {
           competitionAnswers: useLocalProgress
             ? localExisting!.competitionAnswers || {}
             : cloudLookup.data.competitionAnswers || {},
+          quizAnswers: useLocalProgress
+            ? localExisting!.quizAnswers || {}
+            : cloudLookup.data.quizAnswers || {},
+          dailyGamePlays: useLocalProgress
+            ? localExisting!.dailyGamePlays || {}
+            : cloudLookup.data.dailyGamePlays || {},
+          gameWins: useLocalProgress
+            ? localExisting!.gameWins || 0
+            : cloudLookup.data.gameWins || 0,
+          gamePoints: useLocalProgress
+            ? localExisting!.gamePoints || 0
+            : cloudLookup.data.gamePoints || 0,
+          points: useLocalProgress
+            ? localExisting!.points
+            : cloudLookup.data.points,
           readerFontSize: useLocalProgress
             ? localExisting!.readerFontSize || 21
             : cloudLookup.data.readerFontSize || 21,
@@ -901,24 +968,65 @@ export function useAppState(monitoringOpen = false) {
   }, [activeUser?.currentDay, state.config.sequentialLock, maxUnlockedDay, totalDays]);
 
   const updateActiveUser = useCallback(
-    (updater: (u: UserAccount) => UserAccount, options?: { syncSummary?: boolean }) => {
+    (
+      updater: (u: UserAccount) => UserAccount,
+      options?: { syncSummary?: boolean; immediate?: boolean }
+    ) => {
       const syncSummary = options?.syncSummary !== false;
+      const immediate = Boolean(options?.immediate);
+      const currState = stateRef.current;
+      const activeId = currState.activeUserId;
+      if (!activeId || !currState.users[activeId]) return;
+
+      const base = currState.users[activeId];
+      const nextUser = updater(base);
+      const pts = calculateUserPointsBreakdown(nextUser, currState.config);
+      const updated: UserAccount = {
+        ...nextUser,
+        gameWins: pts.gameWins,
+        gamePoints: pts.gamePoints,
+        points: pts.totalPoints,
+        updatedAt: Date.now(),
+      };
+
+      stateRef.current = {
+        ...currState,
+        users: {
+          ...currState.users,
+          [activeId]: updated,
+        },
+      };
+
       setState((prev) => {
         if (!prev.activeUserId || !prev.users[prev.activeUserId]) return prev;
-        const base = prev.users[prev.activeUserId];
-        const updated: UserAccount = {
-          ...updater(base),
-          updatedAt: Date.now(),
-        };
-        scheduleCloudSync(updated, syncSummary);
+        const freshNext = updater(prev.users[prev.activeUserId]);
+        const freshPts = calculateUserPointsBreakdown(freshNext, prev.config);
         return {
           ...prev,
           users: {
             ...prev.users,
-            [prev.activeUserId]: updated,
+            [prev.activeUserId]: {
+              ...freshNext,
+              gameWins: freshPts.gameWins,
+              gamePoints: freshPts.gamePoints,
+              points: freshPts.totalPoints,
+              updatedAt: updated.updatedAt,
+            },
           },
         };
       });
+
+      scheduleCloudSync(updated, syncSummary, immediate);
+
+      if (syncSummary) {
+        setSummaryUsers((prev) => {
+          if (prev.length === 0) return prev;
+          const exists = prev.some((u) => u.id === updated.id);
+          return exists
+            ? prev.map((u) => (u.id === updated.id ? { ...u, ...updated } : u))
+            : [...prev, updated];
+        });
+      }
     },
     [scheduleCloudSync]
   );
@@ -938,13 +1046,16 @@ export function useAppState(monitoringOpen = false) {
   const markChapterPassed = useCallback(
     (book: GospelKey, chapter: number) => {
       const key = getChapterKey(book, chapter);
-      updateActiveUser((u) => ({
-        ...u,
-        passedChapters: {
-          ...(u.passedChapters || {}),
-          [key]: true,
-        },
-      }));
+      updateActiveUser(
+        (u) => ({
+          ...u,
+          passedChapters: {
+            ...(u.passedChapters || {}),
+            [key]: true,
+          },
+        }),
+        { syncSummary: true, immediate: true }
+      );
     },
     [updateActiveUser]
   );
@@ -976,20 +1087,23 @@ export function useAppState(monitoringOpen = false) {
         }
       }
 
-      updateActiveUser((u) => {
-        const exists = u.completedDays.includes(day);
-        const nextDays = exists
-          ? u.completedDays.filter((d) => d !== day)
-          : [...u.completedDays, day].sort((a, b) => a - b);
-        const nextMax = state.config.sequentialLock
-          ? computeMaxUnlockedDay(nextDays, totalDays)
-          : totalDays;
-        return {
-          ...u,
-          completedDays: nextDays,
-          currentDay: Math.min(u.currentDay, nextMax),
-        };
-      });
+      updateActiveUser(
+        (u) => {
+          const exists = u.completedDays.includes(day);
+          const nextDays = exists
+            ? u.completedDays.filter((d) => d !== day)
+            : [...u.completedDays, day].sort((a, b) => a - b);
+          const nextMax = state.config.sequentialLock
+            ? computeMaxUnlockedDay(nextDays, totalDays)
+            : totalDays;
+          return {
+            ...u,
+            completedDays: nextDays,
+            currentDay: Math.min(u.currentDay, nextMax),
+          };
+        },
+        { syncSummary: true, immediate: true }
+      );
       return { ok: true };
     },
     [completedDays, passedChapters, readingPlan, state.config.sequentialLock, totalDays, updateActiveUser]
@@ -1010,13 +1124,91 @@ export function useAppState(monitoringOpen = false) {
 
   const answerCompetitionQuestion = useCallback(
     (questionId: string, optionIndex: number) => {
-      updateActiveUser((u) => ({
-        ...u,
-        competitionAnswers: {
-          ...(u.competitionAnswers || {}),
-          [questionId]: optionIndex,
+      updateActiveUser(
+        (u) => ({
+          ...u,
+          competitionAnswers: {
+            ...(u.competitionAnswers || {}),
+            [questionId]: optionIndex,
+          },
+        }),
+        { syncSummary: true, immediate: true }
+      );
+    },
+    [updateActiveUser]
+  );
+
+  const answerQuizQuestion = useCallback(
+    (questionKey: string, optionIndex: number) => {
+      updateActiveUser(
+        (u) => {
+          if (typeof u.quizAnswers?.[questionKey] === 'number') return u;
+          return {
+            ...u,
+            quizAnswers: {
+              ...(u.quizAnswers || {}),
+              [questionKey]: optionIndex,
+            },
+          };
         },
-      }));
+        { syncSummary: true, immediate: true }
+      );
+    },
+    [updateActiveUser]
+  );
+
+  const consumeGamePlay = useCallback(
+    (gameId: GameId): boolean => {
+      const currentState = stateRef.current;
+      const curUser = currentState.activeUserId
+        ? currentState.users[currentState.activeUserId]
+        : null;
+      if (!curUser) return false;
+      const effectiveGames = getEffectiveGamesConfig(currentState.config);
+      const gameCfg = effectiveGames.items.find((g) => g.id === gameId);
+      if (!gameCfg || !gameCfg.enabled) return false;
+      const today = getTodayDateString();
+      const playsToday = getGamePlaysToday(curUser, gameId, today);
+      if (playsToday >= gameCfg.dailyLimit) {
+        return false;
+      }
+      const playKey = getGamePlayKey(gameId, today);
+      updateActiveUser(
+        (u) => {
+          const prevMap = { ...(u.dailyGamePlays || {}) };
+          prevMap[playKey] = (prevMap[playKey] || 0) + 1;
+          const entries = Object.entries(prevMap).slice(-60);
+          return {
+            ...u,
+            dailyGamePlays: Object.fromEntries(entries),
+          };
+        },
+        { syncSummary: false, immediate: true }
+      );
+      return true;
+    },
+    [updateActiveUser]
+  );
+
+  const recordGameWin = useCallback(
+    (bonusPoints = POINTS_PER_GAME_WIN) => {
+      const safeBonus = Math.max(1, Math.min(100, Math.floor(bonusPoints)));
+      updateActiveUser(
+        (u) => {
+          const nextWins = Math.min(5000, (u.gameWins || 0) + 1);
+          const currentGamePts = Math.max(
+            0,
+            Number(u.gamePoints) || (u.gameWins || 0) * POINTS_PER_GAME_WIN
+          );
+          const nextGamePts = Math.min(100000, currentGamePts + safeBonus);
+          return {
+            ...u,
+            gameWins: nextWins,
+            gamePoints: nextGamePts,
+          };
+        },
+        { syncSummary: true, immediate: true }
+      );
     },
     [updateActiveUser]
   );
@@ -1117,6 +1309,11 @@ export function useAppState(monitoringOpen = false) {
         quotes: nextConfig.quotes,
         practices: nextConfig.practices,
         competition: nextConfig.competition,
+        games: nextConfig.games || stateRef.current.config.games,
+        extraQuizzes: nextConfig.extraQuizzes || stateRef.current.config.extraQuizzes,
+        chapterQuestionOverrides:
+          nextConfig.chapterQuestionOverrides ?? stateRef.current.config.chapterQuestionOverrides,
+        quizPoints: nextConfig.quizPoints || stateRef.current.config.quizPoints,
         lentStartDate: nextConfig.lentStartDate,
         lentEndDate: nextConfig.lentEndDate,
         accentColor: nextConfig.accentColor,
@@ -1168,6 +1365,46 @@ export function useAppState(monitoringOpen = false) {
         syncedToCloud: cloudRes.ok,
         error: cloudRes.error,
       };
+    },
+    [activeUser?.cloudId, activeUser?.role, isAdminVerified]
+  );
+
+  const deleteParticipantAccount = useCallback(
+    async (targetUser: UserAccount): Promise<{ ok: boolean; error?: string }> => {
+      const servantDocId = activeUser?.cloudId;
+      const canDelete = isAdminVerified || activeUser?.role === 'servant';
+      if (!canDelete) {
+        return { ok: false, error: 'not-authorized' };
+      }
+      if (!isAdminVerified && servantDocId && targetUser.cloudId === servantDocId) {
+        return { ok: false, error: 'cannot-delete-self' };
+      }
+      if (targetUser.id === stateRef.current.activeUserId) {
+        return { ok: false, error: 'cannot-delete-self' };
+      }
+
+      const res = await deleteParticipantInCloud({
+        targetUser,
+        actorIsAdmin: isAdminVerified,
+        servantDocId,
+      });
+      if (!res.ok) return res;
+
+      setState((prev) => {
+        const nextUsers = { ...prev.users };
+        delete nextUsers[targetUser.id];
+        return {
+          ...prev,
+          users: nextUsers,
+        };
+      });
+      setCloudUsers((prev) =>
+        prev.filter((u) => u.id !== targetUser.id && u.cloudId !== targetUser.cloudId)
+      );
+      setSummaryUsers((prev) =>
+        prev.filter((u) => u.id !== targetUser.id && u.cloudId !== targetUser.cloudId)
+      );
+      return { ok: true };
     },
     [activeUser?.cloudId, activeUser?.role, isAdminVerified]
   );
@@ -1307,14 +1544,19 @@ export function useAppState(monitoringOpen = false) {
     toggleDayCompleted,
     togglePractice,
     answerCompetitionQuestion,
+    answerQuizQuestion,
+    consumeGamePlay,
+    recordGameWin,
     setReaderFontSize,
     dismissPwaBanner,
     saveConfig,
     saveServantContent,
+    deleteParticipantAccount,
     promoteParticipantRole,
     importConfig,
     resetConfigToDefaults,
     jumpToToday,
     refreshCloudUsers,
+    refreshLeaderboard,
   };
 }

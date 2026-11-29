@@ -9,6 +9,8 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocFromServer,
@@ -30,19 +32,31 @@ import {
   TOTAL_GOSPEL_CHAPTERS,
 } from './data/readingPlan';
 import {
+  DEFAULT_GAMES_CONFIG,
   DEFAULT_LAYOUT_SETTINGS,
+  DEFAULT_QUIZ_POINTS,
   DEFAULT_SECTION_ORDER,
 } from './data/defaultConfig';
 import type {
   AppConfig,
+  ChapterQuestionOverride,
   CompetitionConfig,
   ElementColorsConfig,
+  ExtraQuizConfigItem,
+  GamesConfig,
   LayoutSettings,
   PageSectionId,
   ParticipantRole,
+  QuizPointsConfig,
   UserAccount,
 } from './types';
 import { normalizeNameKey } from './utils/digits';
+import {
+  calculateUserPointsBreakdown,
+  getEffectiveExtraQuizzes,
+  getEffectiveGamesConfig,
+  getEffectiveQuizPoints,
+} from './utils/pointsAndQuizzes';
 
 export const ADMIN_EMAIL = 'thomasgawdat3@gmail.com';
 
@@ -217,6 +231,10 @@ function sanitizeCompetition(comp?: CompetitionConfig): CompetitionConfig {
     ).slice(0, 600),
     rewardAr: String(comp?.rewardAr || '').slice(0, 200),
     rewardEn: String(comp?.rewardEn || '').slice(0, 200),
+    pointsPerQuestion: Math.max(
+      1,
+      Math.min(200, Math.floor(Number(comp?.pointsPerQuestion) || 10))
+    ),
     questions: (comp?.questions || []).slice(0, 60).map((q, idx) => ({
       id: String(q.id || `q_${idx + 1}`).slice(0, 64),
       questionAr: String(q.questionAr || '').slice(0, 300),
@@ -226,6 +244,95 @@ function sanitizeCompetition(comp?: CompetitionConfig): CompetitionConfig {
       correctIndex: Math.max(0, Math.min(4, Number(q.correctIndex) || 0)),
     })),
   };
+}
+
+function sanitizeGamesConfig(games?: GamesConfig): GamesConfig {
+  const effective = getEffectiveGamesConfig({ games } as AppConfig);
+  return {
+    showBeirutVerses: games?.showBeirutVerses !== false,
+    items: (effective.items || DEFAULT_GAMES_CONFIG.items).slice(0, 10).map((item) => ({
+      id: item.id,
+      enabled: Boolean(item.enabled),
+      titleAr: String(item.titleAr || '').slice(0, 120),
+      titleEn: String(item.titleEn || '').slice(0, 120),
+      descriptionAr: String(item.descriptionAr || '').slice(0, 300),
+      descriptionEn: String(item.descriptionEn || '').slice(0, 300),
+      dailyLimit: Math.max(0, Math.min(20, Math.floor(Number(item.dailyLimit ?? 1)))),
+      rewardPoints: Math.max(1, Math.min(100, Math.floor(Number(item.rewardPoints || 15)))),
+      targetScore: Math.max(1, Math.min(5000, Math.floor(Number(item.targetScore || 100)))),
+      durationSeconds: Math.max(10, Math.min(300, Math.floor(Number(item.durationSeconds || 45)))),
+    })),
+  };
+}
+
+function sanitizeExtraQuizzes(extraQuizzes?: ExtraQuizConfigItem[]): ExtraQuizConfigItem[] {
+  const source = Array.isArray(extraQuizzes) && extraQuizzes.length > 0
+    ? extraQuizzes
+    : getEffectiveExtraQuizzes();
+  return source.slice(0, 30).map((eq, idx) => ({
+    id: String(eq.id || `extra_${idx + 1}`).slice(0, 64),
+    category: eq.category === 'general' ? 'general' : 'bible',
+    difficulty:
+      eq.difficulty === 'standard'
+        ? 'standard'
+        : eq.difficulty === 'medium'
+        ? 'medium'
+        : 'very_hard',
+    enabled: eq.enabled !== false,
+    pointsPerQuestion: Math.max(1, Math.min(200, Math.floor(Number(eq.pointsPerQuestion) || 15))),
+    titleAr: String(eq.titleAr || '').slice(0, 160),
+    titleEn: String(eq.titleEn || '').slice(0, 160),
+    subtitleAr: String(eq.subtitleAr || '').slice(0, 240),
+    subtitleEn: String(eq.subtitleEn || '').slice(0, 240),
+    questions: (eq.questions || []).slice(0, 10).map((q, qIdx) => ({
+      id: String(q.id || `eq_${idx + 1}_${qIdx + 1}`).slice(0, 64),
+      questionAr: String(q.questionAr || '').slice(0, 300),
+      questionEn: String(q.questionEn || '').slice(0, 300),
+      optionsAr: (q.optionsAr || []).slice(0, 5).map((o) => String(o || '').slice(0, 160)),
+      optionsEn: (q.optionsEn || []).slice(0, 5).map((o) => String(o || '').slice(0, 160)),
+      correctIndex: Math.max(0, Math.min(4, Number(q.correctIndex) || 0)),
+    })),
+  }));
+}
+
+function sanitizeChapterOverrides(
+  overrides?: Record<string, ChapterQuestionOverride>
+): Record<string, ChapterQuestionOverride> {
+  const out: Record<string, ChapterQuestionOverride> = {};
+  if (!overrides || typeof overrides !== 'object') return out;
+  for (const [k, v] of Object.entries(overrides).slice(0, 95)) {
+    if (!v || typeof v !== 'object') continue;
+    out[k.slice(0, 40)] = {
+      questionAr: String(v.questionAr || '').slice(0, 300),
+      questionEn: String(v.questionEn || '').slice(0, 300),
+      optionsAr: (v.optionsAr || []).slice(0, 4).map((o) => String(o || '').slice(0, 160)),
+      optionsEn: (v.optionsEn || []).slice(0, 4).map((o) => String(o || '').slice(0, 160)),
+      correctIndex: Math.max(0, Math.min(3, Number(v.correctIndex) || 0)),
+      disabled: Boolean(v.disabled),
+    };
+  }
+  return out;
+}
+
+function sanitizeQuizPoints(qp?: QuizPointsConfig): QuizPointsConfig {
+  const eff = getEffectiveQuizPoints({ quizPoints: qp } as AppConfig);
+  return {
+    gospelQuizPoints: Math.max(1, Math.min(200, Math.floor(Number(eff.gospelQuizPoints || DEFAULT_QUIZ_POINTS.gospelQuizPoints)))),
+    hardQuizPoints: Math.max(1, Math.min(200, Math.floor(Number(eff.hardQuizPoints || DEFAULT_QUIZ_POINTS.hardQuizPoints)))),
+    competitionQuizPoints: Math.max(1, Math.min(200, Math.floor(Number(eff.competitionQuizPoints || DEFAULT_QUIZ_POINTS.competitionQuizPoints)))),
+  };
+}
+
+function sanitizeDailyGamePlays(plays?: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!plays || typeof plays !== 'object') return out;
+  const entries = Object.entries(plays)
+    .filter(([, v]) => typeof v === 'number' && Number.isFinite(v) && v > 0)
+    .slice(-120);
+  for (const [k, v] of entries) {
+    out[k.slice(0, 48)] = Math.min(100, Math.floor(v));
+  }
+  return out;
 }
 
 const VALID_SECTIONS: PageSectionId[] = [
@@ -349,6 +456,10 @@ export async function publishAppConfigToCloud(
     quotes: (config.quotes || []).slice(0, 60),
     practices: (config.practices || []).slice(0, 100),
     competition: sanitizeCompetition(config.competition),
+    games: sanitizeGamesConfig(config.games),
+    extraQuizzes: sanitizeExtraQuizzes(config.extraQuizzes),
+    chapterQuestionOverrides: sanitizeChapterOverrides(config.chapterQuestionOverrides),
+    quizPoints: sanitizeQuizPoints(config.quizPoints),
     updatedAt: now,
     updatedBy: currentUser!.uid,
   };
@@ -375,6 +486,10 @@ export async function publishServantContentToCloud(
     quotes: (config.quotes || []).slice(0, 60),
     practices: (config.practices || []).slice(0, 100),
     competition: sanitizeCompetition(config.competition),
+    games: sanitizeGamesConfig(config.games),
+    extraQuizzes: sanitizeExtraQuizzes(config.extraQuizzes),
+    chapterQuestionOverrides: sanitizeChapterOverrides(config.chapterQuestionOverrides),
+    quizPoints: sanitizeQuizPoints(config.quizPoints),
     lentStartDate: (config.lentStartDate || getTodayDateString()).slice(0, 20),
     lentEndDate: (config.lentEndDate || DEFAULT_COMPETITION_END_DATE).slice(0, 20),
     accentColor: (config.accentColor || '#DC2626').slice(0, 20),
@@ -463,6 +578,7 @@ export async function lookupParticipantInCloud(
   nameKey: string
 ): Promise<{
   exists: boolean;
+  deletedPreviously?: boolean;
   offlineOrError?: boolean;
   docId: string;
   data?: {
@@ -475,6 +591,11 @@ export async function lookupParticipantInCloud(
     passedChapters: Record<string, boolean>;
     checkedPractices: Record<string, boolean>;
     competitionAnswers?: Record<string, number>;
+    quizAnswers?: Record<string, number>;
+    dailyGamePlays?: Record<string, number>;
+    gameWins?: number;
+    gamePoints?: number;
+    points?: number;
     readerFontSize: number;
     planStartDate: string;
     createdAt: string;
@@ -487,10 +608,14 @@ export async function lookupParticipantInCloud(
     if (!snap.exists()) {
       return { exists: false, docId };
     }
+    const raw = snap.data() as Record<string, unknown>;
+    if (raw.deleted === true) {
+      return { exists: false, deletedPreviously: true, docId };
+    }
     return {
       exists: true,
       docId,
-      data: snap.data() as {
+      data: raw as {
         id: string;
         fullName: string;
         pinHash: string;
@@ -500,6 +625,11 @@ export async function lookupParticipantInCloud(
         passedChapters: Record<string, boolean>;
         checkedPractices: Record<string, boolean>;
         competitionAnswers?: Record<string, number>;
+        quizAnswers?: Record<string, number>;
+        dailyGamePlays?: Record<string, number>;
+        gameWins?: number;
+        gamePoints?: number;
+        points?: number;
         readerFontSize: number;
         planStartDate: string;
         createdAt: string;
@@ -514,6 +644,7 @@ export async function lookupParticipantInCloud(
 
 function buildSummaryEntry(user: UserAccount, docId: string, config: AppConfig) {
   const metrics = computeParticipantProgressFields(user, config);
+  const pts = calculateUserPointsBreakdown(user, config);
   return {
     id: docId,
     fullName: user.fullName.slice(0, 120),
@@ -525,6 +656,10 @@ function buildSummaryEntry(user: UserAccount, docId: string, config: AppConfig) 
     passedChapters: user.passedChapters || {},
     checkedPractices: user.checkedPractices || {},
     competitionAnswers: user.competitionAnswers || {},
+    quizAnswers: user.quizAnswers || {},
+    gameWins: pts.gameWins,
+    gamePoints: pts.gamePoints,
+    points: pts.totalPoints,
     planStartDate: (user.planStartDate || getTodayDateString()).slice(0, 20),
     completedChapters: metrics.completedChapters,
     percent: metrics.percent,
@@ -666,6 +801,7 @@ export async function createParticipantInCloud(
   const nameKey = normalizeNameKey(user.fullName);
   const docId = user.cloudId || (await getParticipantDocId(nameKey));
   const metrics = computeParticipantProgressFields(user, config);
+  const pts = calculateUserPointsBreakdown(user, config);
   const now = Date.now();
   const payload = {
     id: docId,
@@ -679,6 +815,11 @@ export async function createParticipantInCloud(
     passedChapters: user.passedChapters || {},
     checkedPractices: user.checkedPractices || {},
     competitionAnswers: user.competitionAnswers || {},
+    quizAnswers: user.quizAnswers || {},
+    dailyGamePlays: sanitizeDailyGamePlays(user.dailyGamePlays),
+    gameWins: pts.gameWins,
+    gamePoints: pts.gamePoints,
+    points: pts.totalPoints,
     readerFontSize: Math.max(12, Math.min(40, user.readerFontSize || 21)),
     planStartDate: (user.planStartDate || getTodayDateString()).slice(0, 20),
     completedChapters: metrics.completedChapters,
@@ -686,6 +827,7 @@ export async function createParticipantInCloud(
     streak: metrics.streak,
     createdAt: (user.createdAt || new Date().toISOString()).slice(0, 40),
     updatedAt: now,
+    deleted: false,
   };
 
   try {
@@ -708,6 +850,7 @@ export async function syncParticipantProgressToCloud(
   const docId = user.cloudId || (await getParticipantDocId(nameKey));
   const ref = doc(db, 'participants', docId);
   const metrics = computeParticipantProgressFields(user, config);
+  const pts = calculateUserPointsBreakdown(user, config);
   const now = Date.now();
 
   const updatePayload: Record<string, unknown> = {
@@ -718,6 +861,11 @@ export async function syncParticipantProgressToCloud(
     passedChapters: user.passedChapters || {},
     checkedPractices: user.checkedPractices || {},
     competitionAnswers: user.competitionAnswers || {},
+    quizAnswers: user.quizAnswers || {},
+    dailyGamePlays: sanitizeDailyGamePlays(user.dailyGamePlays),
+    gameWins: pts.gameWins,
+    gamePoints: pts.gamePoints,
+    points: pts.totalPoints,
     readerFontSize: Math.max(12, Math.min(40, user.readerFontSize || 21)),
     completedChapters: metrics.completedChapters,
     percent: metrics.percent,
@@ -757,7 +905,11 @@ export async function syncParticipantProgressToCloud(
     const existingData = existingSnap.data() as {
       completedDays?: unknown[];
       planStartDate?: string;
+      deleted?: boolean;
     };
+    if (existingData?.deleted === true) {
+      return;
+    }
     const existingCompletedCount = Array.isArray(existingData?.completedDays)
       ? existingData.completedDays.length
       : 0;
@@ -777,6 +929,82 @@ export async function syncParticipantProgressToCloud(
     }
   } catch (err: unknown) {
     handleFirestoreError(err, OperationType.UPDATE, `participants/${docId}`);
+  }
+}
+
+export async function deleteParticipantInCloud(params: {
+  targetUser: UserAccount;
+  actorIsAdmin: boolean;
+  servantDocId?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const { targetUser, actorIsAdmin, servantDocId } = params;
+  const nameKey = normalizeNameKey(targetUser.fullName);
+  const docId = targetUser.cloudId || (await getParticipantDocId(nameKey));
+  const now = Date.now();
+  const shardId = getSummaryShardId(docId);
+
+  try {
+    // 1. Delete from sharded leaderboard summary (and legacy main if present)
+    try {
+      await updateDoc(doc(db, 'participants_summary', shardId), {
+        [`entries.${docId}`]: deleteField(),
+        updatedAt: now,
+      });
+    } catch (shardErr) {
+      if (!isFirestoreNotFoundError(shardErr)) {
+        handleFirestoreError(shardErr, OperationType.UPDATE, `participants_summary/${shardId}`);
+      }
+    }
+    try {
+      await updateDoc(doc(db, 'participants_summary', 'main'), {
+        [`entries.${docId}`]: deleteField(),
+        updatedAt: now,
+      });
+    } catch {
+      // Ignore if legacy summary doc does not exist
+    }
+
+    // 2. Delete or soft-wipe participant doc depending on authority
+    const participantRef = doc(db, 'participants', docId);
+    if (actorIsAdmin && isVerifiedAdminUser(auth.currentUser)) {
+      await deleteDoc(participantRef);
+      return { ok: true };
+    }
+
+    if (!servantDocId || servantDocId === docId) {
+      return { ok: false, error: 'not-authorized-or-self' };
+    }
+
+    const snap = await getDoc(participantRef);
+    if (!snap.exists()) {
+      return { ok: true };
+    }
+
+    await updateDoc(participantRef, {
+      deleted: true,
+      deletedAt: now,
+      deletedBy: servantDocId.slice(0, 128),
+      fullName: 'حساب محذوف',
+      pinHash: 'deleted_account_0000',
+      role: 'member',
+      points: 0,
+      gameWins: 0,
+      gamePoints: 0,
+      dailyGamePlays: {},
+      completedDays: [],
+      passedChapters: {},
+      checkedPractices: {},
+      competitionAnswers: {},
+      quizAnswers: {},
+      completedChapters: 0,
+      percent: 0,
+      streak: 0,
+      updatedAt: now,
+    });
+    return { ok: true };
+  } catch (err) {
+    const info = handleFirestoreError(err, OperationType.DELETE, `participants/${docId}`);
+    return { ok: false, error: info.error };
   }
 }
 
@@ -801,6 +1029,7 @@ export async function promoteParticipantRoleInCloud(
         user.pinHash || (user.pin ? await hashParticipantPin(nameKey, user.pin) : '');
       if (!pinHash) return { ok: false, error: 'missing-pin-hash' };
       const metrics = computeParticipantProgressFields(user, config);
+      const pts = calculateUserPointsBreakdown(user, config);
       await setDoc(ref, {
         id: docId,
         fullName: user.fullName.slice(0, 120),
@@ -811,6 +1040,10 @@ export async function promoteParticipantRoleInCloud(
         passedChapters: user.passedChapters || {},
         checkedPractices: user.checkedPractices || {},
         competitionAnswers: user.competitionAnswers || {},
+        quizAnswers: user.quizAnswers || {},
+        gameWins: pts.gameWins,
+        gamePoints: pts.gamePoints,
+        points: pts.totalPoints,
         readerFontSize: Math.max(12, Math.min(40, user.readerFontSize || 21)),
         planStartDate: (user.planStartDate || getTodayDateString()).slice(0, 20),
         completedChapters: metrics.completedChapters,
@@ -879,6 +1112,17 @@ function mapParticipantDoc(id: string, data: Record<string, unknown>): UserAccou
       data.competitionAnswers && typeof data.competitionAnswers === 'object'
         ? (data.competitionAnswers as Record<string, number>)
         : {},
+    quizAnswers:
+      data.quizAnswers && typeof data.quizAnswers === 'object'
+        ? (data.quizAnswers as Record<string, number>)
+        : {},
+    dailyGamePlays:
+      data.dailyGamePlays && typeof data.dailyGamePlays === 'object'
+        ? (data.dailyGamePlays as Record<string, number>)
+        : {},
+    gameWins: typeof data.gameWins === 'number' ? data.gameWins : 0,
+    gamePoints: typeof data.gamePoints === 'number' ? data.gamePoints : 0,
+    points: typeof data.points === 'number' ? data.points : undefined,
     readerFontSize:
       typeof data.readerFontSize === 'number' ? data.readerFontSize : 21,
     planStartDate:
@@ -888,6 +1132,7 @@ function mapParticipantDoc(id: string, data: Record<string, unknown>): UserAccou
         ? data.createdAt
         : new Date().toISOString(),
     updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : undefined,
+    deleted: data.deleted === true,
   };
 }
 
@@ -898,9 +1143,9 @@ export function subscribeAllParticipants(
   return onSnapshot(
     colRef,
     (snapshot) => {
-      const list: UserAccount[] = snapshot.docs.map((d) =>
-        mapParticipantDoc(d.id, d.data() as Record<string, unknown>)
-      );
+      const list: UserAccount[] = snapshot.docs
+        .map((d) => mapParticipantDoc(d.id, d.data() as Record<string, unknown>))
+        .filter((u) => !u.deleted);
       onUsers(list);
     },
     (error) => {
@@ -915,9 +1160,9 @@ export async function fetchAllParticipantsOnce(): Promise<{
 }> {
   try {
     const snapshot = await getDocs(collection(db, 'participants'));
-    const list: UserAccount[] = snapshot.docs.map((d) =>
-      mapParticipantDoc(d.id, d.data() as Record<string, unknown>)
-    );
+    const list: UserAccount[] = snapshot.docs
+      .map((d) => mapParticipantDoc(d.id, d.data() as Record<string, unknown>))
+      .filter((u) => !u.deleted);
     return { ok: true, users: list };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'participants');
@@ -936,9 +1181,9 @@ export function subscribeParticipantsSummary(
         return;
       }
       const entries = (snap.data()?.entries as Record<string, Record<string, unknown>>) || {};
-      const list = Object.entries(entries).map(([docId, entry]) =>
-        mapParticipantDoc(docId, entry)
-      );
+      const list = Object.entries(entries)
+        .map(([docId, entry]) => mapParticipantDoc(docId, entry))
+        .filter((u) => !u.deleted);
       onUsers(list);
     },
     (error) => {
@@ -962,6 +1207,7 @@ export async function fetchParticipantsSummaryOnce(): Promise<{
       if (!snap.exists()) continue;
       const entries = (snap.data()?.entries as Record<string, Record<string, unknown>>) || {};
       for (const [docId, entry] of Object.entries(entries)) {
+        if (!entry || entry.deleted === true) continue;
         const prev = mergedMap.get(docId);
         const prevTs = typeof prev?.updatedAt === 'number' ? prev.updatedAt : 0;
         const nextTs = typeof entry?.updatedAt === 'number' ? entry.updatedAt : 0;
@@ -971,9 +1217,9 @@ export async function fetchParticipantsSummaryOnce(): Promise<{
       }
     }
 
-    const list = Array.from(mergedMap.entries()).map(([docId, entry]) =>
-      mapParticipantDoc(docId, entry)
-    );
+    const list = Array.from(mergedMap.entries())
+      .map(([docId, entry]) => mapParticipantDoc(docId, entry))
+      .filter((u) => !u.deleted);
     return { ok: true, users: list };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, 'participants_summary');

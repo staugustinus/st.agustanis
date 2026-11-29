@@ -308,6 +308,136 @@ html.dark[data-christmas="true"] .app-card {
   animation: buddy-bubble-in 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes buddy-sad-idle {
+  0%, 100% {
+    transform: translateY(1px) rotate(-1.5deg) scale(0.99, 0.99);
+  }
+  50% {
+    transform: translateY(3px) rotate(1.5deg) scale(1.01, 0.96);
+  }
+}
+
+@keyframes buddy-hop-sad {
+  0%, 100% {
+    transform: translateY(1px) rotate(-2deg) scale(1.01, 0.97);
+  }
+  50% {
+    transform: translateY(-4px) rotate(2deg) scale(0.98, 1.02);
+  }
+}
+
+@keyframes buddy-tear-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(0px) scale(0.6);
+  }
+  25% {
+    opacity: 0.95;
+    transform: translateY(1.5px) scale(1);
+  }
+  80% {
+    opacity: 0.85;
+    transform: translateY(6.5px) scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(9px) scale(0.5);
+  }
+}
+
+.buddy-sad-idle {
+  will-change: transform;
+  animation: buddy-sad-idle 3.2s ease-in-out infinite;
+}
+
+.buddy-hop-sad {
+  will-change: transform;
+  animation: buddy-hop-sad 0.56s ease-in-out infinite;
+}
+
+.buddy-tear-drop {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: buddy-tear-drop 2.4s ease-in infinite;
+}
+
+@keyframes buddy-halo-pulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.7;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes buddy-mote-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0) scale(0.55) rotate(0deg);
+  }
+  25% {
+    opacity: 0.95;
+    transform: translate3d(var(--mote-dx, 4px), -2px, 0) scale(1) rotate(35deg);
+  }
+  75% {
+    opacity: 0.85;
+    transform: translate3d(calc(var(--mote-dx, 4px) * -0.7), 12px, 0) scale(0.88) rotate(85deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--mote-dx, 4px), 24px, 0) scale(0.45) rotate(130deg);
+  }
+}
+
+@keyframes buddy-trail-puff {
+  0% {
+    opacity: 0.85;
+    transform: translate3d(0, 0, 0) scale(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--trail-x, -16px), -10px, 0) scale(0.2);
+  }
+}
+
+@keyframes buddy-burst-pop {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(0.4) rotate(0deg);
+  }
+  60% {
+    opacity: 0.95;
+    transform: translate3d(var(--bx, 0px), var(--by, -24px), 0) scale(1.1) rotate(25deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--bx, 0px) * 1.25), calc(var(--by, -24px) * 1.25), 0) scale(0.5) rotate(45deg);
+  }
+}
+
+.buddy-halo-pulse {
+  will-change: transform, opacity;
+  animation: buddy-halo-pulse 3s ease-in-out infinite;
+}
+
+.buddy-mote {
+  will-change: transform, opacity;
+  animation: buddy-mote-fall 3.2s ease-in-out infinite;
+}
+
+.buddy-trail {
+  will-change: transform, opacity;
+  animation: buddy-trail-puff 0.9s ease-out infinite;
+}
+
+.buddy-burst {
+  will-change: transform, opacity;
+  animation: buddy-burst-pop 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 /* Per-element background & text color overrides */
 html[data-has-el-header-bg="true"] [data-el="header"] {
   background-color: var(--el-header-bg) !important;

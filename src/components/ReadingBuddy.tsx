@@ -60,6 +60,10 @@ export const ReadingBuddy: React.FC<ReadingBuddyProps> = ({
   const [moveDurationMs, setMoveDurationMs] = useState(4200);
   const [isDragging, setIsDragging] = useState(false);
   const [happyBurst, setHappyBurst] = useState(false);
+  const [burstKey, setBurstKey] = useState(0);
+
+  const isHappy = isReading || remainingTonightChapters <= 0 || totalRemainingChapters <= 0;
+  const isSad = !isHappy;
 
   const getCornerParkPos = useCallback(() => {
     if (typeof window === 'undefined') return { x: 18, y: 520 };
@@ -231,14 +235,22 @@ export const ReadingBuddy: React.FC<ReadingBuddyProps> = ({
         ];
       }
 
+      if (isReading) {
+        return [
+          `أنا مبسوط أوي إنك بتقرأ دلوقتي يا ${firstName} 🥰 ربنا يبارك وقتك 📖✨`,
+          `أجمل لحظة عندي لما بشوفك بتقرأ الإنجيل يا ${firstName} ❤️`,
+          `كمّل يا ${firstName}، باقي ${tonightAr} الليلة وتخلص ورد النهارده 🌟`,
+        ];
+      }
+
       return [
-        `يلا نقرأ يا ${firstName}! فاضل ليك ${tonightAr} النهارده بس 📖`,
-        `شد حيلك يا ${firstName}، باقي ${tonightAr} الليلة ونقفل قراءة اليوم ✨`,
-        `كلمة واحدة من الإنجيل بتفرّح اليوم كله يا ${firstName} — فاضل ${tonightAr} لليلة ❤️`,
+        `أنا زعلان شوية يا ${firstName} عشان لسه مابتقرأش 🥺 فاضل ${tonightAr} بس — افتح الإصحاح وهفرح فوراً!`,
+        `مستنيك تقرأ كلمة ربنا يا ${firstName} 💧 باقي ${tonightAr} الليلة بس ونكمل رحلتنا!`,
+        `قلبي حزين لما الإنجيل مقفول يا ${firstName} 📖 ابدأ قراءة ${tonightAr} وخلّيني أفرح معاك!`,
         streak > 0
-          ? `أنت مستمر ${formatNumber(streak, 'ar')} أيام ورا بعض يا ${firstName} 🔥 يلا نكمل ${tonightAr}!`
-          : `أهلاً يا ${firstName}! يلا نبدأ رحلة القراءة مع بعض — فاضل ${tonightAr} النهارده 🌟`,
-        `فاضل ليك ${tonightAr} النهارده، و${totalRemAr} في الرحلة كلها (${pctAr}٪ مكتمل) 💪`,
+          ? `حافظت على ${formatNumber(streak, 'ar')} أيام يا ${firstName}، ما تزعلنيش النهارده 🥺 باقي ${tonightAr} بس!`
+          : `يلا نفرح سوا يا ${firstName} 🌟 أول ما تبدأ قراءة ${tonightAr} هبقى أسعد خروف في الدنيا!`,
+        `فاضل ${tonightAr} النهارده و${totalRemAr} في الرحلة (${pctAr}٪ مكتمل) — افتح القراءة عشان أفرح 💙`,
       ];
     }
 
@@ -257,17 +269,25 @@ export const ReadingBuddy: React.FC<ReadingBuddyProps> = ({
     }
 
     const tonightEn = `${remainingTonightChapters} ${remainingTonightChapters === 1 ? 'chapter' : 'chapters'}`;
+    if (isReading) {
+      return [
+        `I'm so happy you're reading right now, ${firstName} 🥰 God bless your time in His Word ✨`,
+        `Nothing makes me happier than seeing you read, ${firstName} ❤️ ${tonightEn} left tonight!`,
+      ];
+    }
+
     return [
-      `Let's read, ${firstName}! Only ${tonightEn} left for tonight 📖`,
-      `You've got this, ${firstName} — ${tonightEn} left to finish today's reading ✨`,
+      `I'm a little sad you haven't read yet, ${firstName} 🥺 Just ${tonightEn} left tonight — open a chapter to cheer me up!`,
+      `Waiting for you to read with me, ${firstName} 💧 Only ${tonightEn} left for tonight!`,
       streak > 0
-        ? `${streak}-day streak, ${firstName}! 🔥 Let's read ${tonightEn} tonight!`
-        : `Ready to read, ${firstName}? ${tonightEn} waiting for you tonight ❤️`,
-      `${totalRemainingChapters} chapters left in the whole journey (${percent}% done) 💪`,
+        ? `You have a ${streak}-day streak, ${firstName}! 🥺 Don't leave ${tonightEn} unread tonight!`
+        : `My heart gets sad when the Gospel stays closed, ${firstName} 📖 Let's read ${tonightEn} together!`,
+      `${totalRemainingChapters} chapters left in the whole journey (${percent}% done) — tap Read Now to make me smile 💙`,
     ];
   }, [
     lang,
     firstName,
+    isReading,
     remainingTonightChapters,
     totalRemainingChapters,
     completedChapters,
@@ -323,7 +343,8 @@ export const ReadingBuddy: React.FC<ReadingBuddyProps> = ({
       setMsgIndex((idx) => idx + 1);
       setBubbleOpen((open) => (isReading ? !open : true));
       setHappyBurst(true);
-      window.setTimeout(() => setHappyBurst(false), 550);
+      setBurstKey((k) => k + 1);
+      window.setTimeout(() => setHappyBurst(false), 680);
     }
   };
 
@@ -418,20 +439,31 @@ export const ReadingBuddy: React.FC<ReadingBuddyProps> = ({
 
               {remainingTonightChapters > 0 && (
                 <div className="flex items-center justify-between gap-2 pt-0.5">
+                  {!isReading ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onGoToReader();
+                        setBubbleOpen(false);
+                      }}
+                      className="min-h-[34px] px-3.5 py-1.5 app-control bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'يلا نقرأ دلوقتي' : 'Read Now'}</span>
+                    </button>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      {lang === 'ar' ? 'فرحان بقراءتك ❤️' : 'Happy reading ❤️'}
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
-                      onGoToReader();
-                      setBubbleOpen(false);
+                      setMsgIndex((i) => i + 1);
+                      setBurstKey((k) => k + 1);
+                      setHappyBurst(true);
+                      window.setTimeout(() => setHappyBurst(false), 680);
                     }}
-                    className="min-h-[34px] px-3.5 py-1.5 app-control bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
-                  >
-                    <BookOpen className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? 'يلا نقرأ دلوقتي' : 'Read Now'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMsgIndex((i) => i + 1)}
                     className="min-h-[34px] px-2.5 py-1 app-control text-[11px] font-semibold text-stone-500 dark:text-stone-400 hover:text-[var(--accent)] flex items-center gap-1 cursor-pointer"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
@@ -463,6 +495,164 @@ export const ReadingBuddy: React.FC<ReadingBuddyProps> = ({
                 : 'hover:scale-105 cursor-grab'
             }`}
           >
+            {/* Ambient Shimmering Halo (warm gold when happy, soft cool blue when sad) */}
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-1 rounded-full ${
+                isReading ? 'opacity-40' : 'buddy-halo-pulse'
+              }`}
+              style={{
+                background: isSad
+                  ? 'radial-gradient(circle, rgba(96,165,250,0.24) 0%, rgba(147,197,253,0.10) 55%, transparent 76%)'
+                  : 'radial-gradient(circle, rgba(251,191,36,0.32) 0%, var(--accent-soft) 52%, transparent 74%)',
+              }}
+            />
+
+            {/* Gentle Falling / Drifting Sparkles & Motes (golden stars when happy, soft raindrops when sad) */}
+            {!isReading && !prefersReducedMotion && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-3 overflow-visible"
+              >
+                {(isSad
+                  ? [
+                      { top: '6%', left: '10%', dx: '2px', delay: '0s', dur: '3.9s', color: '#93C5FD', type: 'drop' },
+                      { top: '4%', left: '80%', dx: '-2px', delay: '1.1s', dur: '3.7s', color: '#BFDBFE', type: 'drop' },
+                      { top: '26%', left: '0%', dx: '2px', delay: '2.0s', dur: '4.1s', color: '#60A5FA', type: 'dot' },
+                      { top: '22%', left: '90%', dx: '-2px', delay: '2.6s', dur: '3.8s', color: '#93C5FD', type: 'dot' },
+                    ]
+                  : [
+                      { top: '4%', left: '8%', dx: '5px', delay: '0s', dur: '3.4s', color: '#FBBF24', type: 'star' },
+                      { top: '0%', left: '78%', dx: '-6px', delay: '0.9s', dur: '3.1s', color: '#FDE68A', type: 'star' },
+                      { top: '28%', left: '-4%', dx: '4px', delay: '1.6s', dur: '3.6s', color: 'var(--accent)', type: 'dot' },
+                      { top: '22%', left: '92%', dx: '-5px', delay: '2.1s', dur: '3.3s', color: '#FBBF24', type: 'dot' },
+                      { top: '-6%', left: '46%', dx: '3px', delay: '1.2s', dur: '2.9s', color: christmasTheme ? '#FDE047' : '#FCA5A5', type: 'star' },
+                    ]
+                ).map((mote, i) => (
+                  <span
+                    key={`${isSad ? 'sad' : 'happy'}-${i}`}
+                    className="buddy-mote absolute"
+                    style={
+                      {
+                        top: mote.top,
+                        left: mote.left,
+                        animationDelay: mote.delay,
+                        animationDuration: mote.dur,
+                        '--mote-dx': mote.dx,
+                      } as React.CSSProperties
+                    }
+                  >
+                    {mote.type === 'star' ? (
+                      <svg width="10" height="10" viewBox="0 0 12 12">
+                        <path
+                          d="M6 0 L7.4 4.6 L12 6 L7.4 7.4 L6 12 L4.6 7.4 L0 6 L4.6 4.6 Z"
+                          fill={mote.color}
+                        />
+                      </svg>
+                    ) : mote.type === 'drop' ? (
+                      <svg width="8" height="11" viewBox="0 0 10 14">
+                        <path
+                          d="M5 1 C5 1 9 6.5 9 9.5 A4 4 0 0 1 1 9.5 C1 6.5 5 1 5 1 Z"
+                          fill={mote.color}
+                        />
+                      </svg>
+                    ) : (
+                      <span
+                        className="block w-1.5 h-1.5 rounded-full"
+                        style={{
+                          backgroundColor: mote.color,
+                          boxShadow: `0 0 6px ${mote.color}`,
+                        }}
+                      />
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* Soft Walking Trail behind paws while strolling */}
+            {isWalking && !isReading && !prefersReducedMotion && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 overflow-visible"
+              >
+                {[
+                  { bottom: '12px', delay: '0s', tx: facingRight ? '-22px' : '22px' },
+                  { bottom: '18px', delay: '0.3s', tx: facingRight ? '-28px' : '28px' },
+                  { bottom: '8px', delay: '0.6s', tx: facingRight ? '-16px' : '16px' },
+                ].map((tr, i) => (
+                  <span
+                    key={i}
+                    className="buddy-trail absolute left-1/2 -translate-x-1/2"
+                    style={
+                      {
+                        bottom: tr.bottom,
+                        animationDelay: tr.delay,
+                        '--trail-x': tr.tx,
+                      } as React.CSSProperties
+                    }
+                  >
+                    {isSad ? (
+                      <span className="block w-1.5 h-1.5 rounded-full bg-blue-300/80" />
+                    ) : (
+                      <svg width="8" height="8" viewBox="0 0 12 12">
+                        <path
+                          d="M6 0 L7.4 4.6 L12 6 L7.4 7.4 L6 12 L4.6 7.4 L0 6 L4.6 4.6 Z"
+                          fill="#FDE68A"
+                        />
+                      </svg>
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* Interactive Tap / Encouragement Celebration Burst */}
+            {burstKey > 0 && !prefersReducedMotion && (
+              <div
+                key={burstKey}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-visible"
+              >
+                {[
+                  { bx: '-28px', by: '-26px', color: '#FBBF24', kind: 'star' },
+                  { bx: '28px', by: '-24px', color: '#FB7185', kind: 'heart' },
+                  { bx: '0px', by: '-36px', color: '#FDE047', kind: 'star' },
+                  { bx: '-34px', by: '4px', color: 'var(--accent)', kind: 'heart' },
+                  { bx: '34px', by: '6px', color: '#FBBF24', kind: 'star' },
+                  { bx: '14px', by: '-32px', color: '#FCA5A5', kind: 'star' },
+                ].map((b, i) => (
+                  <span
+                    key={i}
+                    className="buddy-burst absolute"
+                    style={
+                      {
+                        '--bx': b.bx,
+                        '--by': b.by,
+                        animationDelay: `${i * 35}ms`,
+                      } as React.CSSProperties
+                    }
+                  >
+                    {b.kind === 'heart' ? (
+                      <svg width="11" height="11" viewBox="0 0 16 16">
+                        <path
+                          d="M8 14s-5.5-3.5-6.6-7.1C.5 4.2 2.4 2 4.8 2c1.4 0 2.6.7 3.2 1.8C8.6 2.7 9.8 2 11.2 2c2.4 0 4.3 2.2 3.4 4.9C13.5 10.5 8 14 8 14z"
+                          fill={b.color}
+                        />
+                      </svg>
+                    ) : (
+                      <svg width="11" height="11" viewBox="0 0 12 12">
+                        <path
+                          d="M6 0 L7.4 4.6 L12 6 L7.4 7.4 L6 12 L4.6 7.4 L0 6 L4.6 4.6 Z"
+                          fill={b.color}
+                        />
+                      </svg>
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
+
             {/* Soft warm shadow under paws */}
             <span
               aria-hidden="true"
@@ -472,7 +662,15 @@ export const ReadingBuddy: React.FC<ReadingBuddyProps> = ({
             />
 
             <div
-              className={isWalking ? 'buddy-hop' : 'buddy-idle'}
+              className={
+                isWalking
+                  ? isSad
+                    ? 'buddy-hop-sad'
+                    : 'buddy-hop'
+                  : isSad
+                  ? 'buddy-sad-idle'
+                  : 'buddy-idle'
+              }
               style={{
                 transform: facingRight ? 'scaleX(1)' : 'scaleX(-1)',
               }}
@@ -486,23 +684,35 @@ export const ReadingBuddy: React.FC<ReadingBuddyProps> = ({
               >
                 <defs>
                   <radialGradient id="buddyAura" cx="50%" cy="50%" r="50%">
-                    <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.18" />
-                    <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
+                    <stop
+                      offset="0%"
+                      stopColor={isSad ? '#60A5FA' : 'var(--accent)'}
+                      stopOpacity={isSad ? '0.16' : '0.22'}
+                    />
+                    <stop
+                      offset="100%"
+                      stopColor={isSad ? '#60A5FA' : 'var(--accent)'}
+                      stopOpacity="0"
+                    />
                   </radialGradient>
                 </defs>
 
                 {/* Gentle soft aura */}
                 <circle cx="40" cy="42" r="34" fill="url(#buddyAura)" />
 
-                {/* Floating tiny Bethlehem Star */}
-                <g className="buddy-star-float" transform="translate(61, 13)">
+                {/* Floating tiny Bethlehem Star (bright when happy, softly dimmed when sad) */}
+                <g
+                  className={isSad ? '' : 'buddy-star-float'}
+                  transform={`translate(61, ${isSad ? 16 : 13})`}
+                  opacity={isSad ? 0.45 : 1}
+                >
                   <path
                     d="M0,-6.5 L1.7,-1.7 L6.5,0 L1.7,1.7 L0,6.5 L-1.7,1.7 L-6.5,0 L-1.7,-1.7 Z"
-                    fill="#FBBF24"
-                    stroke="#D97706"
+                    fill={isSad ? '#CBD5E1' : '#FBBF24'}
+                    stroke={isSad ? '#64748B' : '#D97706'}
                     strokeWidth="0.6"
                   />
-                  <circle cx="0" cy="0" r="1.4" fill="#FEF3C7" />
+                  <circle cx="0" cy="0" r="1.4" fill={isSad ? '#F1F5F9' : '#FEF3C7'} />
                 </g>
 
                 {/* Cute Fluffy Tail */}
@@ -555,8 +765,8 @@ export const ReadingBuddy: React.FC<ReadingBuddyProps> = ({
                   </g>
                 )}
 
-                {/* Soft Floppy Ears with Pink Inner Cushion */}
-                <g transform="rotate(-24 23 28)">
+                {/* Soft Floppy Ears (perky when happy, droopy when sad) */}
+                <g transform={isSad ? 'translate(0, 2.5) rotate(-42 23 28)' : 'rotate(-20 23 28)'}>
                   <ellipse
                     cx="23"
                     cy="28"
@@ -568,7 +778,7 @@ export const ReadingBuddy: React.FC<ReadingBuddyProps> = ({
                   />
                   <ellipse cx="23" cy="28.3" rx="4.5" ry="2.2" fill="#FDA4AF" opacity="0.55" />
                 </g>
-                <g transform="rotate(24 58 28)">
+                <g transform={isSad ? 'translate(0, 2.5) rotate(42 58 28)' : 'rotate(20 58 28)'}>
                   <ellipse
                     cx="58"
                     cy="28"
@@ -610,11 +820,45 @@ export const ReadingBuddy: React.FC<ReadingBuddyProps> = ({
                   fill={theme === 'dark' ? '#FAF4EE' : '#FFFFFF'}
                 />
 
-                {/* Big Glossy Kawaii Eyes (or peaceful happy eyes while parked reading) */}
+                {/* Expressive Eyes: Joyful ^ ^ while reading, Sparkling Kawaii when completed, Watery Puppy + Tear when sad */}
                 {isReading ? (
-                  <g stroke="#2D1F1D" strokeWidth="1.6" strokeLinecap="round" fill="none">
-                    <path d="M32 30.5 Q35 28 38 30.5" />
-                    <path d="M43 30.5 Q46 28 49 30.5" />
+                  <g stroke="#2D1F1D" strokeWidth="1.8" strokeLinecap="round" fill="none">
+                    <path d="M31.6 30.8 Q34.8 27.3 38 30.8" />
+                    <path d="M43 30.8 Q46.2 27.3 49.4 30.8" />
+                  </g>
+                ) : isSad ? (
+                  <g>
+                    {/* Sad tilted eyebrows */}
+                    <path
+                      d="M31.2 26.2 Q34.2 25.3 37.2 24.1"
+                      fill="none"
+                      stroke="#6B4C43"
+                      strokeWidth="1.25"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d="M49.8 26.2 Q46.8 25.3 43.8 24.1"
+                      fill="none"
+                      stroke="#6B4C43"
+                      strokeWidth="1.25"
+                      strokeLinecap="round"
+                    />
+                    {/* Left Pleading Eye */}
+                    <circle cx="34.8" cy="30.4" r="3.4" fill="#2A1C1A" />
+                    <ellipse cx="34.8" cy="32.4" rx="2.4" ry="1.1" fill="#93C5FD" opacity="0.65" />
+                    <circle cx="33.6" cy="29" r="1.35" fill="#FFFFFF" />
+                    {/* Right Pleading Eye */}
+                    <circle cx="46.5" cy="30.4" r="3.4" fill="#2A1C1A" />
+                    <ellipse cx="46.5" cy="32.4" rx="2.4" ry="1.1" fill="#93C5FD" opacity="0.65" />
+                    <circle cx="45.3" cy="29" r="1.35" fill="#FFFFFF" />
+                    {/* Cute Glistening Animated Teardrop */}
+                    <g className="buddy-tear-drop">
+                      <path
+                        d="M31.4 31.8 C31.4 31.8 33.1 34.1 33.1 35.3 A1.7 1.7 0 0 1 29.7 35.3 C29.7 34.1 31.4 31.8 31.4 31.8 Z"
+                        fill="#60A5FA"
+                      />
+                      <circle cx="30.9" cy="34.9" r="0.45" fill="#EFF6FF" />
+                    </g>
                   </g>
                 ) : (
                   <g className="buddy-eye-blink">
@@ -629,20 +873,53 @@ export const ReadingBuddy: React.FC<ReadingBuddyProps> = ({
                   </g>
                 )}
 
-                {/* Warm Rosy Blushing Cheeks */}
-                <ellipse cx="30.5" cy="34.5" rx="3.2" ry="1.8" fill="#FB7185" opacity="0.58" />
-                <ellipse cx="50.5" cy="34.5" rx="3.2" ry="1.8" fill="#FB7185" opacity="0.58" />
-
-                {/* Tiny Pink Nose & Sweet :3 Smile */}
-                <ellipse cx="40.5" cy="33.8" rx="1.5" ry="1" fill="#F43F5E" opacity="0.75" />
-                <path
-                  d="M37.4 36.2 Q39 38.2 40.5 36.3 Q42 38.2 43.6 36.2"
-                  fill="none"
-                  stroke="#5E4039"
-                  strokeWidth="1.35"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+                {/* Warm Rosy Blushing Cheeks (brighter when happy, softer when sad) */}
+                <ellipse
+                  cx="30.5"
+                  cy="34.5"
+                  rx="3.2"
+                  ry="1.8"
+                  fill="#FB7185"
+                  opacity={isSad ? 0.28 : isReading ? 0.72 : 0.62}
                 />
+                <ellipse
+                  cx="50.5"
+                  cy="34.5"
+                  rx="3.2"
+                  ry="1.8"
+                  fill="#FB7185"
+                  opacity={isSad ? 0.28 : isReading ? 0.72 : 0.62}
+                />
+
+                {/* Tiny Pink Nose & Mood Mouth */}
+                <ellipse cx="40.5" cy="33.8" rx="1.5" ry="1" fill="#F43F5E" opacity={isSad ? 0.55 : 0.8} />
+                {isSad ? (
+                  <path
+                    d="M37.4 37.8 Q40.5 34.8 43.6 37.8"
+                    fill="none"
+                    stroke="#5E4039"
+                    strokeWidth="1.4"
+                    strokeLinecap="round"
+                  />
+                ) : isReading ? (
+                  <g>
+                    <path
+                      d="M36.8 35.6 Q40.5 40.2 44.2 35.6 Z"
+                      fill="#FB7185"
+                      stroke="#5E4039"
+                      strokeWidth="1.2"
+                      strokeLinejoin="round"
+                    />
+                  </g>
+                ) : (
+                  <path
+                    d="M37.2 36 Q40.5 39.6 43.8 36"
+                    fill="none"
+                    stroke="#5E4039"
+                    strokeWidth="1.45"
+                    strokeLinecap="round"
+                  />
+                )}
 
                 {/* Cute Mini Gospel Book Held Happily */}
                 <g transform="translate(49, 44) rotate(10)">

@@ -23,7 +23,13 @@ import {
   getNextChapter,
   GOSPEL_ORDER,
 } from '../data/readingPlan';
-import type { DayPlan, GospelKey, GospelsDataset, Language } from '../types';
+import type {
+  ChapterQuestionOverride,
+  DayPlan,
+  GospelKey,
+  GospelsDataset,
+  Language,
+} from '../types';
 
 interface GospelReaderProps {
   lang: Language;
@@ -33,6 +39,7 @@ interface GospelReaderProps {
   sequentialLock: boolean;
   isDayCompleted: boolean;
   passedChapters: Record<string, boolean>;
+  chapterQuestionOverrides?: Record<string, ChapterQuestionOverride>;
   isChapterUnlocked: (book: GospelKey, chapter: number) => boolean;
   fontSize: number;
   title: string;
@@ -59,6 +66,7 @@ export const GospelReader: React.FC<GospelReaderProps> = ({
   sequentialLock,
   isDayCompleted,
   passedChapters,
+  chapterQuestionOverrides,
   isChapterUnlocked,
   fontSize,
   title,
@@ -446,7 +454,11 @@ export const GospelReader: React.FC<GospelReaderProps> = ({
               const chUnlocked = isChapterUnlocked(chBlock.bookKey, chBlock.chapter);
               const isChPassed = Boolean(passedChapters[chKey]);
               const isExpanded = Boolean(expandedChapters[chKey]);
-              const quiz = getChapterQuestion(chBlock.bookKey, chBlock.chapter);
+              const quiz = getChapterQuestion(
+                chBlock.bookKey,
+                chBlock.chapter,
+                chapterQuestionOverrides
+              );
               const wrongIdx = wrongChoiceByChapter[chKey] ?? null;
               const options = lang === 'ar' ? quiz.optionsAr : quiz.optionsEn;
               const optionLabels = lang === 'ar' ? ['أ', 'ب', 'ج'] : ['A', 'B', 'C'];

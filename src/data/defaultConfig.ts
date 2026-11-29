@@ -2,8 +2,10 @@ import type {
   AppConfig,
   CustomCopy,
   ElementColorsConfig,
+  GamesConfig,
   LayoutSettings,
   PageSectionId,
+  QuizPointsConfig,
 } from '../types';
 import { DEFAULT_PRACTICES, DEFAULT_QUOTES } from './defaultSpiritualContent';
 
@@ -72,6 +74,54 @@ export const DEFAULT_COPY: CustomCopy = {
   },
 };
 
+export const DEFAULT_GAMES_CONFIG: GamesConfig = {
+  showBeirutVerses: true,
+  items: [
+    {
+      id: 'star_catcher',
+      enabled: true,
+      titleAr: 'جامع نجوم بيت لحم',
+      titleEn: 'Bethlehem Star Catcher',
+      descriptionAr: 'اجمع النجوم (+١٠) والأناجيل (+٢٠) وتجنب الغيوم العاصفة للوصول إلى الهدف!',
+      descriptionEn: 'Catch Stars (+10) & Gospels (+20) and dodge Storm Clouds to reach the goal!',
+      dailyLimit: 1,
+      rewardPoints: 15,
+      targetScore: 100,
+      durationSeconds: 30,
+    },
+    {
+      id: 'shepherd_runner',
+      enabled: true,
+      titleAr: 'طريق الرعاة إلى بيت لحم',
+      titleEn: 'Shepherd’s Path Runner',
+      descriptionAr: 'اقفز فوق صخور الطريق واجمع النجوم والمصابيح حتى تصل لبيت لحم!',
+      descriptionEn: 'Jump over desert rocks and gather stars & lanterns along the road to Bethlehem!',
+      dailyLimit: 1,
+      rewardPoints: 15,
+      targetScore: 100,
+      durationSeconds: 35,
+    },
+    {
+      id: 'nativity_memory',
+      enabled: true,
+      titleAr: 'تحدي ذاكرة رموز الميلاد',
+      titleEn: 'Nativity Symbols Memory',
+      descriptionAr: 'طابق جميع أزواج رموز الميلاد الثمانية قبل انتهاء الوقت!',
+      descriptionEn: 'Match all 8 Nativity symbol pairs before the timer runs out!',
+      dailyLimit: 1,
+      rewardPoints: 15,
+      targetScore: 8,
+      durationSeconds: 45,
+    },
+  ],
+};
+
+export const DEFAULT_QUIZ_POINTS: QuizPointsConfig = {
+  gospelQuizPoints: 10,
+  hardQuizPoints: 15,
+  competitionQuizPoints: 10,
+};
+
 export const DEFAULT_CONFIG: AppConfig = {
   logoDataUrl: null,
   accentColor: '#DC2626',
@@ -105,6 +155,9 @@ export const DEFAULT_CONFIG: AppConfig = {
     descriptionEn: 'Answer the fellowship competition questions prepared by the servants.',
     rewardAr: '',
     rewardEn: '',
+    pointsPerQuestion: 10,
     questions: [],
   },
+  games: DEFAULT_GAMES_CONFIG,
+  quizPoints: DEFAULT_QUIZ_POINTS,
 };

@@ -38,7 +38,7 @@ service cloud.firestore {
     function isValidCompetition(comp) {
       return comp is map
         && comp.keys().hasAll(['enabled', 'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'questions'])
-        && comp.keys().hasOnly(['enabled', 'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'rewardAr', 'rewardEn', 'questions'])
+        && comp.keys().hasOnly(['enabled', 'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'rewardAr', 'rewardEn', 'pointsPerQuestion', 'questions'])
         && comp.enabled is bool
         && comp.titleAr is string && comp.titleAr.size() <= 160
         && comp.titleEn is string && comp.titleEn.size() <= 160
@@ -46,7 +46,25 @@ service cloud.firestore {
         && comp.descriptionEn is string && comp.descriptionEn.size() <= 600
         && (!('rewardAr' in comp) || (comp.rewardAr is string && comp.rewardAr.size() <= 200))
         && (!('rewardEn' in comp) || (comp.rewardEn is string && comp.rewardEn.size() <= 200))
+        && (!('pointsPerQuestion' in comp) || (comp.pointsPerQuestion is number && comp.pointsPerQuestion >= 1 && comp.pointsPerQuestion <= 200))
         && comp.questions is list && comp.questions.size() <= 60;
+    }
+
+    function isValidGamesConfig(games) {
+      return games is map
+        && games.keys().hasAll(['showBeirutVerses', 'items'])
+        && games.keys().hasOnly(['showBeirutVerses', 'items'])
+        && games.showBeirutVerses is bool
+        && games.items is list
+        && games.items.size() <= 10;
+    }
+
+    function isValidQuizPoints(qp) {
+      return qp is map
+        && qp.keys().hasOnly(['gospelQuizPoints', 'hardQuizPoints', 'competitionQuizPoints'])
+        && (!('gospelQuizPoints' in qp) || (qp.gospelQuizPoints is number && qp.gospelQuizPoints >= 1 && qp.gospelQuizPoints <= 200))
+        && (!('hardQuizPoints' in qp) || (qp.hardQuizPoints is number && qp.hardQuizPoints >= 1 && qp.hardQuizPoints <= 200))
+        && (!('competitionQuizPoints' in qp) || (qp.competitionQuizPoints is number && qp.competitionQuizPoints >= 1 && qp.competitionQuizPoints <= 200));
     }
 
     function isValidAppConfig(data) {
@@ -63,13 +81,19 @@ service cloud.firestore {
           'progressStyle', 'sectionOrder', 'layoutSettings', 'elementColors',
           'journeyMigrated', 'pin2027Migrated',
           'lentStartDate', 'lentEndDate', 'sequentialLock', 'christmasTheme',
-          'copy', 'quotes', 'practices', 'competition', 'updatedAt', 'updatedBy'
+          'copy', 'quotes', 'practices', 'competition',
+          'games', 'extraQuizzes', 'chapterQuestionOverrides', 'quizPoints',
+          'updatedAt', 'updatedBy'
         ])
         && (!('sectionOrder' in data) || (data.sectionOrder is list && data.sectionOrder.size() <= 10))
         && (!('layoutSettings' in data) || data.layoutSettings is map)
         && (!('elementColors' in data) || data.elementColors is map)
         && (!('christmasTheme' in data) || data.christmasTheme is bool)
         && (!('competition' in data) || isValidCompetition(data.competition))
+        && (!('games' in data) || isValidGamesConfig(data.games))
+        && (!('extraQuizzes' in data) || (data.extraQuizzes is list && data.extraQuizzes.size() <= 30))
+        && (!('chapterQuestionOverrides' in data) || data.chapterQuestionOverrides is map)
+        && (!('quizPoints' in data) || isValidQuizPoints(data.quizPoints))
         && (!('fontPreset' in data) || data.fontPreset in ['cairo', 'tajawal', 'almarai', 'amiri', 'rubik'])
         && (!('lightTextColor' in data) || (data.lightTextColor is string && data.lightTextColor.size() <= 20))
         && (!('darkTextColor' in data) || (data.darkTextColor is string && data.darkTextColor.size() <= 20))
@@ -101,9 +125,10 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'fullName', 'pinHash', 'role', 'currentDay', 'completedDays',
-          'passedChapters', 'checkedPractices', 'competitionAnswers', 'readerFontSize',
+          'passedChapters', 'checkedPractices', 'competitionAnswers',
+          'quizAnswers', 'dailyGamePlays', 'gameWins', 'gamePoints', 'points', 'readerFontSize',
           'planStartDate', 'completedChapters', 'percent', 'streak',
-          'createdAt', 'updatedAt'
+          'createdAt', 'updatedAt', 'deleted', 'deletedAt', 'deletedBy'
         ])
         && data.id is string && data.id == participantId && data.id.size() <= 128
         && data.fullName is string && data.fullName.size() >= 3 && data.fullName.size() <= 120
@@ -115,16 +140,24 @@ service cloud.firestore {
         && data.passedChapters is map
         && data.checkedPractices is map
         && (!('competitionAnswers' in data) || data.competitionAnswers is map)
+        && (!('quizAnswers' in data) || data.quizAnswers is map)
+        && (!('dailyGamePlays' in data) || data.dailyGamePlays is map)
+        && (!('gameWins' in data) || (data.gameWins is number && data.gameWins >= 0 && data.gameWins <= 5000))
+        && (!('gamePoints' in data) || (data.gamePoints is number && data.gamePoints >= 0 && data.gamePoints <= 100000))
+        && (!('points' in data) || (data.points is number && data.points >= 0 && data.points <= 200000))
         && data.readerFontSize is number && data.readerFontSize >= 12 && data.readerFontSize <= 40
         && data.planStartDate is string && data.planStartDate.size() <= 20
         && data.completedChapters is number && data.completedChapters >= 0 && data.completedChapters <= 89
         && data.percent is number && data.percent >= 0 && data.percent <= 100
         && data.streak is number && data.streak >= 0 && data.streak <= 200
         && data.createdAt is string && data.createdAt.size() <= 40
-        && data.updatedAt is number;
+        && data.updatedAt is number
+        && (!('deleted' in data) || data.deleted is bool)
+        && (!('deletedAt' in data) || data.deletedAt is number)
+        && (!('deletedBy' in data) || (data.deletedBy is string && data.deletedBy.size() <= 128));
     }
 
-    // Shared app configuration: readable by all users, writable by admins (full) or promoted servants (content/competition)
+    // Shared app configuration: readable by all users, writable by admins (full) or promoted servants (content/competitions/games)
     match /app_config/{configId} {
       allow get: if isValidId(configId) && configId == 'main';
       allow list: if false;
@@ -138,7 +171,9 @@ service cloud.firestore {
           (
             isVerifiedServant(incoming().updatedBy)
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'quotes', 'practices', 'competition', 'lentStartDate', 'lentEndDate',
+              'quotes', 'practices', 'competition',
+              'games', 'extraQuizzes', 'chapterQuestionOverrides', 'quizPoints',
+              'lentStartDate', 'lentEndDate',
               'accentColor', 'lightCanvasColor', 'darkCanvasColor',
               'lightTextColor', 'darkTextColor', 'fontPreset',
               'radiusPreset', 'cardStyle', 'heroIcon', 'heroIconSize',
@@ -157,26 +192,57 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(participantId)
         && isValidParticipant(incoming(), participantId)
-        && (!('role' in incoming()) || incoming().role == 'member');
+        && (!('role' in incoming()) || incoming().role == 'member')
+        && (!('deleted' in incoming()) || incoming().deleted == false);
       allow update: if resource != null
         && isValidId(participantId)
         && isValidParticipant(incoming(), participantId)
         && (
           isAdmin() ||
           (
-            incoming().id == existing().id
+            // Normal participant progress update (only when not deleted)
+            (!('deleted' in existing()) || existing().deleted == false)
+            && (!('deleted' in incoming()) || incoming().deleted == false)
+            && incoming().id == existing().id
             && incoming().createdAt == existing().createdAt
             && incoming().pinHash == existing().pinHash
-            && !incoming().diff(existing()).affectedKeys().hasAny(['role'])
+            && !incoming().diff(existing()).affectedKeys().hasAny(['role', 'deleted', 'deletedAt', 'deletedBy'])
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'currentDay', 'completedDays', 'passedChapters', 'checkedPractices',
-              'competitionAnswers', 'readerFontSize', 'planStartDate',
+              'competitionAnswers', 'quizAnswers', 'dailyGamePlays',
+              'gameWins', 'gamePoints', 'points',
+              'readerFontSize', 'planStartDate',
               'completedChapters', 'percent', 'streak', 'updatedAt'
             ])
             && (
               !incoming().diff(existing()).affectedKeys().hasAny(['planStartDate'])
               || (existing().completedDays.size() == 0 && incoming().completedDays.size() == 0)
             )
+          ) ||
+          (
+            // Servant-only account soft-delete (only promoted Servants, cannot delete self)
+            isVerifiedServant(incoming().deletedBy)
+            && incoming().deletedBy != participantId
+            && incoming().deleted == true
+            && incoming().deletedAt is number
+            && incoming().id == existing().id
+            && incoming().createdAt == existing().createdAt
+            && (!('role' in incoming()) || incoming().role == 'member')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'deleted', 'deletedAt', 'deletedBy', 'pinHash', 'fullName',
+              'role', 'points', 'gameWins', 'gamePoints', 'dailyGamePlays',
+              'completedDays', 'passedChapters', 'checkedPractices',
+              'competitionAnswers', 'quizAnswers', 'completedChapters',
+              'percent', 'streak', 'updatedAt'
+            ])
+          ) ||
+          (
+            // Re-registration over a previously deleted account
+            ('deleted' in existing())
+            && existing().deleted == true
+            && (!('deleted' in incoming()) || incoming().deleted == false)
+            && incoming().id == existing().id
+            && (!('role' in incoming()) || incoming().role == 'member')
           )
         );
       allow delete: if isAdmin() && isValidId(participantId);

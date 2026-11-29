@@ -87,6 +87,7 @@ interface AdminPanelProps {
     user: UserAccount,
     nextRole: ParticipantRole
   ) => Promise<{ ok: boolean; error?: string }>;
+  onDeleteUser?: (user: UserAccount) => Promise<{ ok: boolean; error?: string }>;
   onClose: () => void;
   onSaveConfig: (
     nextConfig: AppConfig
@@ -185,6 +186,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onGoogleSignOut,
   onRefreshUsers,
   onPromoteUser,
+  onDeleteUser,
   onClose,
   onSaveConfig,
   onImportConfig,
@@ -215,6 +217,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [visibleUsersCount, setVisibleUsersCount] = useState(50);
   const [refreshingUsers, setRefreshingUsers] = useState(false);
   const [promotingId, setPromotingId] = useState<string | null>(null);
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+  const [deletingKey, setDeletingKey] = useState<string | null>(null);
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const jsonFileInputRef = useRef<HTMLInputElement>(null);
@@ -556,6 +560,38 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       }
     } finally {
       setPromotingId(null);
+    }
+  };
+
+  const handleDeleteAccount = async (user: UserAccount, rowKey: string) => {
+    if (!onDeleteUser) return;
+    if (!isAdminVerified) {
+      onNotify(
+        lang === 'ar'
+          ? 'اربط حساب المطور بجوجل أولاً للتمكّن من حذف الحسابات'
+          : 'Connect Developer Google account first to delete accounts'
+      );
+      return;
+    }
+    setDeletingKey(rowKey);
+    try {
+      const res = await onDeleteUser(user);
+      if (res.ok) {
+        setConfirmDeleteKey(null);
+        onNotify(
+          lang === 'ar'
+            ? `تم حذف حساب ${user.fullName} من السجل والترتيب`
+            : `Deleted ${user.fullName}'s account`
+        );
+      } else {
+        onNotify(
+          lang === 'ar'
+            ? 'تعذّر حذف الحساب حالياً، تأكد من صلاحية الحساب والاتصال'
+            : 'Could not delete account right now'
+        );
+      }
+    } finally {
+      setDeletingKey(null);
     }
   };
 
@@ -1326,6 +1362,45 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                         : 'Promote to Servant'}
                                     </span>
                                   </button>
+                                )}
+                                {onDeleteUser && !isActive && (
+                                  confirmDeleteKey === rowKey ? (
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={deletingKey === rowKey}
+                                        onClick={() => void handleDeleteAccount(row.user, rowKey)}
+                                        className="min-h-[30px] px-2.5 py-1 app-control bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        <span>
+                                          {deletingKey === rowKey
+                                            ? lang === 'ar'
+                                              ? 'جارٍ الحذف...'
+                                              : 'Deleting...'
+                                            : lang === 'ar'
+                                            ? 'تأكيد الحذف'
+                                            : 'Confirm Delete'}
+                                        </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteKey(null)}
+                                        className="min-h-[30px] px-2 py-1 app-control border border-stone-200 dark:border-white/15 text-[11px] font-bold text-stone-600 dark:text-stone-300 cursor-pointer"
+                                      >
+                                        {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteKey(rowKey)}
+                                      className="min-h-[30px] px-2.5 py-1 app-control border border-red-200 dark:border-red-500/30 bg-red-50/80 dark:bg-red-500/10 text-red-700 dark:text-red-300 hover:bg-red-600 hover:text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <span>{lang === 'ar' ? 'حذف' : 'Delete'}</span>
+                                    </button>
+                                  )
                                 )}
                                 <span className="text-lg font-extrabold text-[var(--accent)]">
                                   {formatNumber(row.percent, lang)}%

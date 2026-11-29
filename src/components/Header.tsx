@@ -28,7 +28,6 @@ export const Header: React.FC<HeaderProps> = ({
   christmasTheme,
   musicPlaying,
   familyName,
-  userName,
   isServant = false,
   logoDataUrl,
   heroIcon,
@@ -54,8 +53,8 @@ export const Header: React.FC<HeaderProps> = ({
     >
       {christmasTheme && <div aria-hidden="true" className="h-1 w-full xmas-tricolor-bar" />}
       <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
-        {/* Zone 1: Family Logo + Name (Read-only for members; editable in Developer Settings) */}
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        {/* Zone 1: Family Logo + Name */}
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <div
             className={`w-9 h-9 sm:w-10 sm:h-10 shrink-0 ${logoRadiusClass} overflow-hidden border border-stone-200 dark:border-white/15 bg-white dark:bg-[#261C20] flex items-center justify-center`}
           >
@@ -77,11 +76,6 @@ export const Header: React.FC<HeaderProps> = ({
             <p className="text-xs sm:text-sm font-semibold text-stone-800 dark:text-stone-100 truncate">
               {familyName}
             </p>
-            {userName && (
-              <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
-                {lang === 'ar' ? `مرحباً، ${userName}` : `Welcome, ${userName}`}
-              </p>
-            )}
           </div>
         </div>
 

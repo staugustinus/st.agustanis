@@ -1,13 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Award,
+  BookOpen,
   Check,
   ChevronDown,
   Cloud,
   Download,
+  Gamepad2,
   Palette,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   Snowflake,
@@ -18,6 +21,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { CHAPTER_QUESTIONS } from '../data/chapterQuestions';
 import {
   buildReadingPlan,
   DEFAULT_COMPETITION_END_DATE,
@@ -33,16 +37,27 @@ import {
 import type {
   AppConfig,
   CardStylePreset,
+  ChapterQuestionOverride,
   CompetitionConfig,
   CompetitionQuestion,
+  ExtraQuizConfigItem,
   FontPreset,
+  GameConfigItem,
+  GameId,
+  GospelKey,
   HeroIconKey,
   HeroIconSize,
   Language,
   ProgressStyle,
+  QuizPointsConfig,
   RadiusPreset,
   UserAccount,
 } from '../types';
+import {
+  getEffectiveExtraQuizzes,
+  getEffectiveGamesConfig,
+  getEffectiveQuizPoints,
+} from '../utils/pointsAndQuizzes';
 import { CustomizationStudio } from './CustomizationStudio';
 import { HeroSymbol } from './HeroSymbol';
 
@@ -54,6 +69,7 @@ interface ServantPanelProps {
   activeUserId: string | null;
   servantName: string;
   onRefreshUsers?: () => Promise<boolean>;
+  onDeleteUser?: (user: UserAccount) => Promise<{ ok: boolean; error?: string }>;
   onClose: () => void;
   onSaveServantContent: (
     nextConfig: AppConfig
@@ -61,7 +77,8 @@ interface ServantPanelProps {
   onNotify: (msg: string) => void;
 }
 
-type ServantTab = 'competition' | 'appearance' | 'quotes' | 'practices' | 'users';
+type ServantTab = 'competition' | 'games' | 'appearance' | 'quotes' | 'practices' | 'users';
+type CompSubTab = 'fellowship' | 'extra' | 'chapters';
 
 const ACCENT_PRESETS = [
   { nameAr: 'أحمر كريسماس', nameEn: 'Christmas Red', hex: '#DC2626' },
@@ -157,11 +174,18 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
   activeUserId,
   servantName,
   onRefreshUsers,
+  onDeleteUser,
   onClose,
   onSaveServantContent,
   onNotify,
 }) => {
   const [activeTab, setActiveTab] = useState<ServantTab>('competition');
+  const [compSubTab, setCompSubTab] = useState<CompSubTab>('fellowship');
+  const [selectedExtraQuizIdx, setSelectedExtraQuizIdx] = useState(0);
+  const [selectedChapterBook, setSelectedChapterBook] = useState<GospelKey>('matthew');
+  const [selectedChapterNum, setSelectedChapterNum] = useState(1);
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+  const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [draft, setDraft] = useState<AppConfig>(config);
   const [hasChanges, setHasChanges] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -180,10 +204,16 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
       setDraft({
         ...config,
         competition: config.competition || EMPTY_COMPETITION,
+        games: getEffectiveGamesConfig(config),
+        extraQuizzes: getEffectiveExtraQuizzes(config),
+        chapterQuestionOverrides: { ...(config.chapterQuestionOverrides || {}) },
+        quizPoints: getEffectiveQuizPoints(config),
       });
       setHasChanges(false);
       setExpandedUserIds({});
       setVisibleUsersCount(50);
+      setConfirmDeleteKey(null);
+      setDeletingKey(null);
     }
     wasOpenRef.current = isOpen;
   }, [isOpen, config]);
@@ -196,6 +226,9 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
   };
 
   const comp: CompetitionConfig = draft.competition || EMPTY_COMPETITION;
+  const effectiveGames = getEffectiveGamesConfig(draft);
+  const effectiveExtraQuizzes = getEffectiveExtraQuizzes(draft);
+  const effectiveQuizPoints = getEffectiveQuizPoints(draft);
 
   const updateCompetition = (patch: Partial<CompetitionConfig>) => {
     updateDraft((prev) => ({
@@ -205,6 +238,94 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
         ...patch,
       },
     }));
+  };
+
+  const updateQuizPoints = (patch: Partial<QuizPointsConfig>) => {
+    updateDraft((prev) => ({
+      ...prev,
+      quizPoints: {
+        ...getEffectiveQuizPoints(prev),
+        ...patch,
+      },
+    }));
+  };
+
+  const updateGamesConfig = (patch: { showBeirutVerses?: boolean; items?: GameConfigItem[] }) => {
+    updateDraft((prev) => ({
+      ...prev,
+      games: {
+        ...getEffectiveGamesConfig(prev),
+        ...patch,
+      },
+    }));
+  };
+
+  const updateSingleGame = (gameId: GameId, patch: Partial<GameConfigItem>) => {
+    const cur = getEffectiveGamesConfig(draft);
+    updateGamesConfig({
+      items: cur.items.map((g) => (g.id === gameId ? { ...g, ...patch } : g)),
+    });
+  };
+
+  const updateExtraQuizList = (nextList: ExtraQuizConfigItem[]) => {
+    updateDraft((prev) => ({
+      ...prev,
+      extraQuizzes: nextList,
+    }));
+  };
+
+  const updateExtraQuizAt = (idx: number, patch: Partial<ExtraQuizConfigItem>) => {
+    const list = [...effectiveExtraQuizzes];
+    if (!list[idx]) return;
+    list[idx] = { ...list[idx], ...patch };
+    updateExtraQuizList(list);
+  };
+
+  const addExtraQuizSet = () => {
+    const newId = `extra_custom_${Date.now()}`;
+    const newSet: ExtraQuizConfigItem = {
+      id: newId,
+      category: 'bible',
+      difficulty: 'very_hard',
+      enabled: true,
+      pointsPerQuestion: effectiveQuizPoints.hardQuizPoints,
+      titleAr: 'مسابقة جديدة من الخدام',
+      titleEn: 'New Servant Quiz',
+      subtitleAr: 'مسابقة اختيار من متعدد',
+      subtitleEn: 'Multiple-choice quiz',
+      questions: [
+        {
+          id: `${newId}_q1`,
+          questionAr: 'اكتب نص السؤال الأول هنا...',
+          questionEn: 'Write first question here...',
+          optionsAr: ['الاختيار ١', 'الاختيار ٢', 'الاختيار ٣', 'الاختيار ٤'],
+          optionsEn: ['Option 1', 'Option 2', 'Option 3', 'Option 4'],
+          correctIndex: 0,
+        },
+      ],
+    };
+    const nextList = [...effectiveExtraQuizzes, newSet];
+    updateExtraQuizList(nextList);
+    setSelectedExtraQuizIdx(nextList.length - 1);
+  };
+
+  const deleteExtraQuizAt = (idx: number) => {
+    if (effectiveExtraQuizzes.length <= 1) return;
+    const removed = effectiveExtraQuizzes[idx];
+    const nextList = effectiveExtraQuizzes.filter((_, i) => i !== idx);
+    if (
+      removed?.id.startsWith('gk_med_') &&
+      !nextList.some((q) => q.id.startsWith('gk_med_')) &&
+      typeof window !== 'undefined'
+    ) {
+      try {
+        localStorage.setItem('yalla_servant_deleted_med_gk', '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+    updateExtraQuizList(nextList);
+    setSelectedExtraQuizIdx((prev) => Math.max(0, Math.min(nextList.length - 1, prev)));
   };
 
   const addCompetitionQuestion = () => {
@@ -457,7 +578,8 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
   };
 
   const tabs: { key: ServantTab; labelAr: string; labelEn: string; icon: React.ReactNode }[] = [
-    { key: 'competition', labelAr: 'كتابة مسابقة', labelEn: 'Competition', icon: <Trophy className="w-4 h-4" /> },
+    { key: 'competition', labelAr: 'إدارة المسابقات', labelEn: 'Competitions', icon: <Trophy className="w-4 h-4" /> },
+    { key: 'games', labelAr: 'إدارة الألعاب', labelEn: 'Games', icon: <Gamepad2 className="w-4 h-4" /> },
     { key: 'appearance', labelAr: 'الألوان والخطوط والأشكال', labelEn: 'Colors, Fonts & Shapes', icon: <Palette className="w-4 h-4" /> },
     { key: 'quotes', labelAr: 'الأقوال اليومية', labelEn: 'Daily Quotes', icon: <Sparkles className="w-4 h-4" /> },
     { key: 'practices', labelAr: 'التداريب الأسبوعية', labelEn: 'Weekly Tasks', icon: <Award className="w-4 h-4" /> },
@@ -525,9 +647,35 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
 
         {/* Body */}
         <div className="p-5 sm:p-6 overflow-y-auto space-y-6 flex-1">
-          {/* Tab 1: Competition Writer */}
+          {/* Tab 1: Full Competitions & Quizzes Editor */}
           {activeTab === 'competition' && (
             <div className="space-y-5">
+              {/* Sub-Navigation inside Competitions */}
+              <div className="grid grid-cols-3 gap-1.5 p-1 app-control bg-stone-100 dark:bg-black/25 border border-stone-200 dark:border-white/10">
+                {(
+                  [
+                    { id: 'fellowship', ar: 'مسابقة الأسرة الخاصة', en: 'Fellowship Quiz' },
+                    { id: 'extra', ar: `المسابقات العامة (${formatNumber(effectiveExtraQuizzes.length, 'ar')})`, en: `Trivia (${effectiveExtraQuizzes.length})` },
+                    { id: 'chapters', ar: 'أسئلة الأناجيل والنقاط', en: 'Chapters & Points' },
+                  ] as const
+                ).map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setCompSubTab(sub.id)}
+                    className={`min-h-[36px] px-2 py-1 app-control text-[11px] font-bold transition-colors truncate cursor-pointer ${
+                      compSubTab === sub.id
+                        ? 'bg-white dark:bg-[#2A1F23] text-[var(--accent)] shadow-sm'
+                        : 'text-stone-600 dark:text-stone-300'
+                    }`}
+                  >
+                    {lang === 'ar' ? sub.ar : sub.en}
+                  </button>
+                ))}
+              </div>
+
+              {compSubTab === 'fellowship' && (
+              <div className="space-y-5">
               {/* Enable / Disable Toggle */}
               <div className="p-4 app-control border border-[var(--accent)]/30 bg-[var(--accent-soft)]/35 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
@@ -776,6 +924,707 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
                     ))}
                   </div>
                 )}
+              </div>
+              </div>
+              )}
+
+              {/* Sub-tab B: General Knowledge & General Bible Quizzes Editor */}
+              {compSubTab === 'extra' && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-stone-600 dark:text-stone-300">
+                      {lang === 'ar'
+                        ? 'تعديل مسابقات المعلومات العامة ومسابقات الكتاب المقدس أو إضافة مسابقة جديدة:'
+                        : 'Edit General Knowledge & Bible Trivia quizzes or add new ones:'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={addExtraQuizSet}
+                      className="min-h-[34px] px-3 app-control bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'إضافة مسابقة جديدة' : 'Add New Quiz'}</span>
+                    </button>
+                  </div>
+
+                  {/* Selector pills */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {effectiveExtraQuizzes.map((eq, idx) => (
+                      <button
+                        key={eq.id}
+                        type="button"
+                        onClick={() => setSelectedExtraQuizIdx(idx)}
+                        className={`min-h-[34px] px-3 py-1 app-control border text-xs font-bold transition-colors cursor-pointer ${
+                          selectedExtraQuizIdx === idx
+                            ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                            : 'border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-black/20 text-stone-700 dark:text-stone-300'
+                        }`}
+                      >
+                        {lang === 'ar' ? eq.titleAr : eq.titleEn}
+                      </button>
+                    ))}
+                  </div>
+
+                  {(() => {
+                    const activeEq = effectiveExtraQuizzes[selectedExtraQuizIdx];
+                    if (!activeEq) return null;
+                    return (
+                      <div className="p-4 app-control border border-stone-200 dark:border-white/10 bg-stone-50/70 dark:bg-black/20 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateExtraQuizAt(selectedExtraQuizIdx, { enabled: !activeEq.enabled })
+                              }
+                              className={`min-h-[32px] px-3 app-control text-xs font-bold cursor-pointer ${
+                                activeEq.enabled !== false
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-stone-300 dark:bg-white/10 text-stone-700 dark:text-stone-300'
+                              }`}
+                            >
+                              {activeEq.enabled !== false
+                                ? lang === 'ar'
+                                  ? 'مفعّلة'
+                                  : 'Enabled'
+                                : lang === 'ar'
+                                ? 'مخفية'
+                                : 'Hidden'}
+                            </button>
+                            <select
+                              value={activeEq.category}
+                              onChange={(e) =>
+                                updateExtraQuizAt(selectedExtraQuizIdx, {
+                                  category: e.target.value === 'general' ? 'general' : 'bible',
+                                })
+                              }
+                              className="min-h-[32px] px-2 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs font-bold text-stone-800 dark:text-stone-100"
+                            >
+                              <option value="general">{lang === 'ar' ? 'معلومات عامة' : 'General Knowledge'}</option>
+                              <option value="bible">{lang === 'ar' ? 'الكتاب المقدس' : 'Bible Trivia'}</option>
+                            </select>
+                            <select
+                              value={activeEq.difficulty}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                updateExtraQuizAt(selectedExtraQuizIdx, {
+                                  difficulty:
+                                    val === 'standard'
+                                      ? 'standard'
+                                      : val === 'medium'
+                                      ? 'medium'
+                                      : 'very_hard',
+                                });
+                              }}
+                              className="min-h-[32px] px-2 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs font-bold text-stone-800 dark:text-stone-100"
+                            >
+                              <option value="very_hard">{lang === 'ar' ? 'صعب جداً جداً' : 'Ultra Hard'}</option>
+                              <option value="medium">{lang === 'ar' ? 'متوسط' : 'Medium'}</option>
+                              <option value="standard">{lang === 'ar' ? 'عادي' : 'Standard'}</option>
+                            </select>
+                          </div>
+
+                          {effectiveExtraQuizzes.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => deleteExtraQuizAt(selectedExtraQuizIdx)}
+                              className="min-h-[32px] px-2.5 app-control text-xs font-bold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>{lang === 'ar' ? 'حذف المسابقة' : 'Delete Quiz'}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <input
+                            type="text"
+                            dir="rtl"
+                            value={activeEq.titleAr}
+                            onChange={(e) =>
+                              updateExtraQuizAt(selectedExtraQuizIdx, { titleAr: e.target.value })
+                            }
+                            placeholder="عنوان المسابقة بالعربية"
+                            className="min-h-[36px] px-3 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs font-bold text-stone-900 dark:text-white"
+                          />
+                          <input
+                            type="text"
+                            dir="ltr"
+                            value={activeEq.titleEn}
+                            onChange={(e) =>
+                              updateExtraQuizAt(selectedExtraQuizIdx, { titleEn: e.target.value })
+                            }
+                            placeholder="Quiz Title (EN)"
+                            className="min-h-[36px] px-3 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs font-bold text-stone-900 dark:text-white"
+                          />
+                          <input
+                            type="text"
+                            dir="rtl"
+                            value={activeEq.subtitleAr}
+                            onChange={(e) =>
+                              updateExtraQuizAt(selectedExtraQuizIdx, { subtitleAr: e.target.value })
+                            }
+                            placeholder="الوصف الفرعي بالعربية"
+                            className="min-h-[36px] px-3 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs text-stone-900 dark:text-white"
+                          />
+                          <div className="flex items-center gap-2">
+                            <label className="text-xs font-bold text-stone-600 dark:text-stone-300 whitespace-nowrap">
+                              {lang === 'ar' ? 'نقاط السؤال:' : 'Pts/Q:'}
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={200}
+                              value={activeEq.pointsPerQuestion}
+                              onChange={(e) =>
+                                updateExtraQuizAt(selectedExtraQuizIdx, {
+                                  pointsPerQuestion: Math.max(1, Math.min(200, Number(e.target.value) || 1)),
+                                })
+                              }
+                              className="w-24 min-h-[36px] px-2.5 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs font-bold text-stone-900 dark:text-white tabular-nums"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-200 dark:border-white/10">
+                          <span className="text-xs font-bold text-stone-700 dark:text-stone-200">
+                            {lang === 'ar'
+                              ? `الأسئلة (${formatNumber(activeEq.questions.length, 'ar')}/١٠)`
+                              : `Questions (${activeEq.questions.length}/10)`}
+                          </span>
+                          {activeEq.questions.length < 10 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const newQ: CompetitionQuestion = {
+                                  id: `${activeEq.id}_q_${Date.now()}`,
+                                  questionAr: '',
+                                  questionEn: '',
+                                  optionsAr: ['', '', '', ''],
+                                  optionsEn: ['', '', '', ''],
+                                  correctIndex: 0,
+                                };
+                                updateExtraQuizAt(selectedExtraQuizIdx, {
+                                  questions: [...activeEq.questions, newQ],
+                                });
+                              }}
+                              className="min-h-[32px] px-3 app-control bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>{lang === 'ar' ? 'إضافة سؤال' : 'Add Question'}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="space-y-3">
+                          {activeEq.questions.map((q, qIdx) => (
+                            <div
+                              key={q.id}
+                              className="p-3 app-control border border-stone-200 dark:border-white/10 bg-white dark:bg-black/25 space-y-2"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-[var(--accent)]">
+                                  {lang === 'ar' ? `سؤال ${formatNumber(qIdx + 1, 'ar')}` : `Q${qIdx + 1}`}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateExtraQuizAt(selectedExtraQuizIdx, {
+                                      questions: activeEq.questions.filter((item) => item.id !== q.id),
+                                    })
+                                  }
+                                  className="text-xs text-red-600 hover:underline flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>{lang === 'ar' ? 'حذف' : 'Delete'}</span>
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <input
+                                  type="text"
+                                  dir="rtl"
+                                  value={q.questionAr}
+                                  onChange={(e) => {
+                                    const nextQs = activeEq.questions.map((item) =>
+                                      item.id === q.id ? { ...item, questionAr: e.target.value } : item
+                                    );
+                                    updateExtraQuizAt(selectedExtraQuizIdx, { questions: nextQs });
+                                  }}
+                                  placeholder="نص السؤال بالعربية"
+                                  className="min-h-[34px] px-2.5 app-control border border-stone-300 dark:border-white/15 bg-stone-50 dark:bg-black/30 text-xs text-stone-900 dark:text-white"
+                                />
+                                <input
+                                  type="text"
+                                  dir="ltr"
+                                  value={q.questionEn}
+                                  onChange={(e) => {
+                                    const nextQs = activeEq.questions.map((item) =>
+                                      item.id === q.id ? { ...item, questionEn: e.target.value } : item
+                                    );
+                                    updateExtraQuizAt(selectedExtraQuizIdx, { questions: nextQs });
+                                  }}
+                                  placeholder="Question (EN)"
+                                  className="min-h-[34px] px-2.5 app-control border border-stone-300 dark:border-white/15 bg-stone-50 dark:bg-black/30 text-xs text-stone-900 dark:text-white"
+                                />
+                              </div>
+                              {[0, 1, 2, 3].map((optIdx) => (
+                                <div key={optIdx} className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const nextQs = activeEq.questions.map((item) =>
+                                        item.id === q.id ? { ...item, correctIndex: optIdx } : item
+                                      );
+                                      updateExtraQuizAt(selectedExtraQuizIdx, { questions: nextQs });
+                                    }}
+                                    className={`min-w-[28px] min-h-[28px] app-control border flex items-center justify-center shrink-0 cursor-pointer ${
+                                      q.correctIndex === optIdx
+                                        ? 'bg-emerald-600 border-emerald-600 text-white'
+                                        : 'border-stone-300 dark:border-white/15 bg-stone-50 dark:bg-black/30 text-stone-400'
+                                    }`}
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                  </button>
+                                  <input
+                                    type="text"
+                                    dir="rtl"
+                                    value={q.optionsAr[optIdx] || ''}
+                                    onChange={(e) => {
+                                      const nextQs = activeEq.questions.map((item) => {
+                                        if (item.id !== q.id) return item;
+                                        const opts = [...(item.optionsAr || ['', '', '', ''])];
+                                        opts[optIdx] = e.target.value;
+                                        return { ...item, optionsAr: opts };
+                                      });
+                                      updateExtraQuizAt(selectedExtraQuizIdx, { questions: nextQs });
+                                    }}
+                                    placeholder={`اختيار ${formatNumber(optIdx + 1, 'ar')}`}
+                                    className="flex-1 min-h-[32px] px-2 app-control border border-stone-300 dark:border-white/15 bg-stone-50 dark:bg-black/30 text-xs text-stone-900 dark:text-white"
+                                  />
+                                  <input
+                                    type="text"
+                                    dir="ltr"
+                                    value={q.optionsEn[optIdx] || ''}
+                                    onChange={(e) => {
+                                      const nextQs = activeEq.questions.map((item) => {
+                                        if (item.id !== q.id) return item;
+                                        const opts = [...(item.optionsEn || ['', '', '', ''])];
+                                        opts[optIdx] = e.target.value;
+                                        return { ...item, optionsEn: opts };
+                                      });
+                                      updateExtraQuizAt(selectedExtraQuizIdx, { questions: nextQs });
+                                    }}
+                                    placeholder={`Option ${optIdx + 1}`}
+                                    className="flex-1 min-h-[32px] px-2 app-control border border-stone-300 dark:border-white/15 bg-stone-50 dark:bg-black/30 text-xs text-stone-900 dark:text-white"
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+
+              {/* Sub-tab C: Gospel Chapter Questions & Quiz Points */}
+              {compSubTab === 'chapters' && (
+                <div className="space-y-5">
+                  <div className="p-4 app-control border border-stone-200 dark:border-white/10 bg-stone-50/70 dark:bg-black/20 space-y-3">
+                    <h3 className="text-sm font-bold text-stone-900 dark:text-white">
+                      {lang === 'ar' ? 'نقاط الإجابة الصحيحة لكل مسابقة' : 'Points Per Correct Answer'}
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="space-y-1">
+                        <label className="block text-xs font-bold text-stone-600 dark:text-stone-300">
+                          {lang === 'ar' ? 'أسئلة الأصحاحات:' : 'Gospel Quiz Pts:'}
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={200}
+                          value={effectiveQuizPoints.gospelQuizPoints}
+                          onChange={(e) =>
+                            updateQuizPoints({
+                              gospelQuizPoints: Math.max(1, Math.min(200, Number(e.target.value) || 10)),
+                            })
+                          }
+                          className="w-full min-h-[36px] px-3 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-sm font-bold text-stone-900 dark:text-white tabular-nums"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-xs font-bold text-stone-600 dark:text-stone-300">
+                          {lang === 'ar' ? 'المسابقات الصعبة:' : 'Hard Trivia Pts:'}
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={200}
+                          value={effectiveQuizPoints.hardQuizPoints}
+                          onChange={(e) =>
+                            updateQuizPoints({
+                              hardQuizPoints: Math.max(1, Math.min(200, Number(e.target.value) || 15)),
+                            })
+                          }
+                          className="w-full min-h-[36px] px-3 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-sm font-bold text-stone-900 dark:text-white tabular-nums"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-xs font-bold text-stone-600 dark:text-stone-300">
+                          {lang === 'ar' ? 'مسابقة الخدام:' : 'Servant Comp Pts:'}
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={200}
+                          value={effectiveQuizPoints.competitionQuizPoints}
+                          onChange={(e) =>
+                            updateQuizPoints({
+                              competitionQuizPoints: Math.max(1, Math.min(200, Number(e.target.value) || 10)),
+                            })
+                          }
+                          className="w-full min-h-[36px] px-3 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-sm font-bold text-stone-900 dark:text-white tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Per-Chapter Question Editor */}
+                  {(() => {
+                    const bookMeta =
+                      GOSPEL_ORDER.find((g) => g.key === selectedChapterBook) || GOSPEL_ORDER[0];
+                    const safeChapter = Math.max(1, Math.min(bookMeta.chaptersCount, selectedChapterNum));
+                    const chKey = getChapterKey(selectedChapterBook, safeChapter);
+                    const baseQ = CHAPTER_QUESTIONS[chKey];
+                    const overrideQ = draft.chapterQuestionOverrides?.[chKey];
+                    const currentQ: ChapterQuestionOverride = overrideQ || {
+                      questionAr: baseQ?.questionAr || '',
+                      questionEn: baseQ?.questionEn || '',
+                      optionsAr: baseQ?.optionsAr || ['', '', ''],
+                      optionsEn: baseQ?.optionsEn || ['', '', ''],
+                      correctIndex: baseQ?.correctIndex || 0,
+                      disabled: false,
+                    };
+
+                    const saveChapterOverride = (patch: Partial<ChapterQuestionOverride>) => {
+                      updateDraft((prev) => ({
+                        ...prev,
+                        chapterQuestionOverrides: {
+                          ...(prev.chapterQuestionOverrides || {}),
+                          [chKey]: {
+                            ...currentQ,
+                            ...patch,
+                          },
+                        },
+                      }));
+                    };
+
+                    const resetChapterOverride = () => {
+                      updateDraft((prev) => {
+                        const next = { ...(prev.chapterQuestionOverrides || {}) };
+                        delete next[chKey];
+                        return { ...prev, chapterQuestionOverrides: next };
+                      });
+                    };
+
+                    return (
+                      <div className="p-4 app-control border border-stone-200 dark:border-white/10 bg-stone-50/70 dark:bg-black/20 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-sm font-bold text-stone-900 dark:text-white">
+                            <BookOpen className="w-4 h-4 text-[var(--accent)]" />
+                            <span>
+                              {lang === 'ar' ? 'تعديل سؤال أصحاح من الأناجيل' : 'Edit Gospel Chapter Question'}
+                            </span>
+                          </div>
+                          {overrideQ && (
+                            <button
+                              type="button"
+                              onClick={resetChapterOverride}
+                              className="min-h-[30px] px-2.5 app-control border border-stone-300 dark:border-white/15 text-xs font-bold text-stone-600 dark:text-stone-300 flex items-center gap-1 cursor-pointer"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>{lang === 'ar' ? 'استعادة الافتراضي' : 'Reset Default'}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <select
+                            value={selectedChapterBook}
+                            onChange={(e) => {
+                              setSelectedChapterBook(e.target.value as GospelKey);
+                              setSelectedChapterNum(1);
+                            }}
+                            className="min-h-[36px] px-2.5 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs font-bold text-stone-900 dark:text-white"
+                          >
+                            {GOSPEL_ORDER.map((g) => (
+                              <option key={g.key} value={g.key}>
+                                {lang === 'ar' ? g.nameAr : g.nameEn}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={safeChapter}
+                            onChange={(e) => setSelectedChapterNum(Number(e.target.value))}
+                            className="min-h-[36px] px-2.5 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs font-bold text-stone-900 dark:text-white"
+                          >
+                            {Array.from({ length: bookMeta.chaptersCount }, (_, i) => i + 1).map((c) => (
+                              <option key={c} value={c}>
+                                {lang === 'ar' ? `الأصحاح ${formatNumber(c, 'ar')}` : `Chapter ${c}`}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            dir="rtl"
+                            value={currentQ.questionAr}
+                            onChange={(e) => saveChapterOverride({ questionAr: e.target.value })}
+                            placeholder="نص سؤال الأصحاح بالعربية"
+                            className="min-h-[36px] px-2.5 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs text-stone-900 dark:text-white"
+                          />
+                          <input
+                            type="text"
+                            dir="ltr"
+                            value={currentQ.questionEn}
+                            onChange={(e) => saveChapterOverride({ questionEn: e.target.value })}
+                            placeholder="Chapter question (EN)"
+                            className="min-h-[36px] px-2.5 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs text-stone-900 dark:text-white"
+                          />
+                        </div>
+
+                        {[0, 1, 2].map((optIdx) => (
+                          <div key={optIdx} className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => saveChapterOverride({ correctIndex: optIdx })}
+                              className={`min-w-[30px] min-h-[30px] app-control border flex items-center justify-center shrink-0 cursor-pointer ${
+                                currentQ.correctIndex === optIdx
+                                  ? 'bg-emerald-600 border-emerald-600 text-white'
+                                  : 'border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-stone-400'
+                              }`}
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <input
+                              type="text"
+                              dir="rtl"
+                              value={currentQ.optionsAr[optIdx] || ''}
+                              onChange={(e) => {
+                                const nextOpts = [...(currentQ.optionsAr || ['', '', ''])];
+                                nextOpts[optIdx] = e.target.value;
+                                saveChapterOverride({ optionsAr: nextOpts });
+                              }}
+                              placeholder={`اختيار ${formatNumber(optIdx + 1, 'ar')}`}
+                              className="flex-1 min-h-[34px] px-2.5 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs text-stone-900 dark:text-white"
+                            />
+                            <input
+                              type="text"
+                              dir="ltr"
+                              value={currentQ.optionsEn[optIdx] || ''}
+                              onChange={(e) => {
+                                const nextOpts = [...(currentQ.optionsEn || ['', '', ''])];
+                                nextOpts[optIdx] = e.target.value;
+                                saveChapterOverride({ optionsEn: nextOpts });
+                              }}
+                              placeholder={`Option ${optIdx + 1}`}
+                              className="flex-1 min-h-[34px] px-2.5 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs text-stone-900 dark:text-white"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tab 2: Games Management Editor (Servants ONLY) */}
+          {activeTab === 'games' && (
+            <div className="space-y-5">
+              {/* Toggle Beirut Verses on Win & Loss */}
+              <div className="p-4 app-control border border-[var(--accent)]/30 bg-[var(--accent-soft)]/35 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-bold text-stone-900 dark:text-white">
+                    {lang === 'ar'
+                      ? 'عرض آية من الكتاب المقدس (الطبعة البيروتية) عند الفوز والخسارة'
+                      : 'Show Beirut Bible Verse on Game Win & Loss'}
+                  </div>
+                  <div className="text-xs text-stone-500 dark:text-stone-400">
+                    {lang === 'ar'
+                      ? 'تظهر آية مشجعة من الطبعة البيروتية بعد نهاية كل جولة في الألعاب الثلاثة'
+                      : 'Displays an encouraging Van Dyck Beirut verse at the end of every round'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateGamesConfig({ showBeirutVerses: !effectiveGames.showBeirutVerses })
+                  }
+                  className={`min-h-[36px] px-3.5 app-control text-xs font-bold cursor-pointer shrink-0 ${
+                    effectiveGames.showBeirutVerses
+                      ? 'bg-[var(--accent)] text-white'
+                      : 'bg-stone-200 dark:bg-white/10 text-stone-700 dark:text-stone-300'
+                  }`}
+                >
+                  {effectiveGames.showBeirutVerses
+                    ? lang === 'ar'
+                      ? 'مفعّل'
+                      : 'On'
+                    : lang === 'ar'
+                    ? 'مخفي'
+                    : 'Off'}
+                </button>
+              </div>
+
+              {/* Per-Game Cards */}
+              <div className="space-y-4">
+                {effectiveGames.items.map((gItem) => (
+                  <div
+                    key={gItem.id}
+                    className="p-4 app-control border border-stone-200 dark:border-white/10 bg-stone-50/70 dark:bg-black/20 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Gamepad2 className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                        <span className="text-sm font-extrabold text-stone-900 dark:text-white">
+                          {lang === 'ar' ? gItem.titleAr : gItem.titleEn}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => updateSingleGame(gItem.id, { enabled: !gItem.enabled })}
+                        className={`min-h-[32px] px-3 app-control text-xs font-bold cursor-pointer ${
+                          gItem.enabled
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-stone-300 dark:bg-white/10 text-stone-700 dark:text-stone-300'
+                        }`}
+                      >
+                        {gItem.enabled
+                          ? lang === 'ar'
+                            ? 'مفعّلة'
+                            : 'Enabled'
+                          : lang === 'ar'
+                          ? 'موقوفة'
+                          : 'Paused'}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        dir="rtl"
+                        value={gItem.titleAr}
+                        onChange={(e) => updateSingleGame(gItem.id, { titleAr: e.target.value })}
+                        placeholder="اسم اللعبة بالعربية"
+                        className="min-h-[36px] px-3 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs font-bold text-stone-900 dark:text-white"
+                      />
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={gItem.titleEn}
+                        onChange={(e) => updateSingleGame(gItem.id, { titleEn: e.target.value })}
+                        placeholder="Game Title (EN)"
+                        className="min-h-[36px] px-3 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs font-bold text-stone-900 dark:text-white"
+                      />
+                      <input
+                        type="text"
+                        dir="rtl"
+                        value={gItem.descriptionAr}
+                        onChange={(e) => updateSingleGame(gItem.id, { descriptionAr: e.target.value })}
+                        placeholder="وصف اللعبة بالعربية"
+                        className="min-h-[36px] px-3 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs text-stone-900 dark:text-white"
+                      />
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={gItem.descriptionEn}
+                        onChange={(e) => updateSingleGame(gItem.id, { descriptionEn: e.target.value })}
+                        placeholder="Description (EN)"
+                        className="min-h-[36px] px-3 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs text-stone-900 dark:text-white"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-bold text-stone-600 dark:text-stone-300">
+                          {lang === 'ar' ? 'الحد اليومي (مرة/يوم)' : 'Daily Limit'}
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={20}
+                          value={gItem.dailyLimit}
+                          onChange={(e) =>
+                            updateSingleGame(gItem.id, {
+                              dailyLimit: Math.max(0, Math.min(20, Number(e.target.value) || 0)),
+                            })
+                          }
+                          className="w-full min-h-[34px] px-2.5 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs font-bold text-stone-900 dark:text-white tabular-nums"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-bold text-stone-600 dark:text-stone-300">
+                          {lang === 'ar' ? 'نقاط الفوز' : 'Win Points'}
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          value={gItem.rewardPoints}
+                          onChange={(e) =>
+                            updateSingleGame(gItem.id, {
+                              rewardPoints: Math.max(1, Math.min(100, Number(e.target.value) || 15)),
+                            })
+                          }
+                          className="w-full min-h-[34px] px-2.5 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs font-bold text-stone-900 dark:text-white tabular-nums"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-bold text-stone-600 dark:text-stone-300">
+                          {lang === 'ar'
+                            ? gItem.id === 'nativity_memory'
+                              ? 'عدد الأزواج'
+                              : 'الهدف للفوز'
+                            : 'Target Score'}
+                        </label>
+                        <input
+                          type="number"
+                          min={4}
+                          max={5000}
+                          value={gItem.targetScore}
+                          onChange={(e) =>
+                            updateSingleGame(gItem.id, {
+                              targetScore: Math.max(4, Math.min(5000, Number(e.target.value) || 100)),
+                            })
+                          }
+                          className="w-full min-h-[34px] px-2.5 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs font-bold text-stone-900 dark:text-white tabular-nums"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-bold text-stone-600 dark:text-stone-300">
+                          {lang === 'ar' ? 'الوقت (ثانية)' : 'Duration (s)'}
+                        </label>
+                        <input
+                          type="number"
+                          min={15}
+                          max={300}
+                          value={gItem.durationSeconds}
+                          onChange={(e) =>
+                            updateSingleGame(gItem.id, {
+                              durationSeconds: Math.max(15, Math.min(300, Number(e.target.value) || 45)),
+                            })
+                          }
+                          className="w-full min-h-[34px] px-2.5 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-xs font-bold text-stone-900 dark:text-white tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           )}
@@ -1539,7 +2388,57 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
                             </div>
                           </div>
 
-                          <div className="text-end tabular-nums flex items-center gap-2">
+                          <div className="text-end tabular-nums flex flex-wrap items-center gap-1.5">
+                            {onDeleteUser && !isActive && (
+                              confirmDeleteKey === rowKey ? (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={deletingKey === rowKey}
+                                    onClick={async () => {
+                                      setDeletingKey(rowKey);
+                                      const res = await onDeleteUser(row.user);
+                                      setDeletingKey(null);
+                                      setConfirmDeleteKey(null);
+                                      onNotify(
+                                        res.ok
+                                          ? lang === 'ar'
+                                            ? `تم حذف حساب "${row.user.fullName}"`
+                                            : `Deleted account "${row.user.fullName}"`
+                                          : lang === 'ar'
+                                          ? 'تعذّر حذف الحساب حالياً'
+                                          : 'Could not delete account'
+                                      );
+                                    }}
+                                    className="min-h-[30px] px-2 py-1 app-control bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                  >
+                                    {deletingKey === rowKey
+                                      ? lang === 'ar'
+                                        ? 'جارٍ الحذف...'
+                                        : 'Deleting...'
+                                      : lang === 'ar'
+                                      ? 'تأكيد الحذف'
+                                      : 'Confirm'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteKey(null)}
+                                    className="min-h-[30px] px-2 py-1 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-white/5 text-[11px] font-bold text-stone-600 dark:text-stone-300 cursor-pointer"
+                                  >
+                                    {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(rowKey)}
+                                  className="min-h-[30px] px-2 py-1 app-control border border-red-300 dark:border-red-500/40 bg-red-50 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-900/40 text-red-700 dark:text-red-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>{lang === 'ar' ? 'حذف الحساب' : 'Delete'}</span>
+                                </button>
+                              )
+                            )}
                             <span className="text-lg font-extrabold text-[var(--accent)]">
                               {formatNumber(row.percent, lang)}%
                             </span>

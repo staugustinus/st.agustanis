@@ -103,6 +103,22 @@
           "type": "object",
           "description": "Custom competition configuration and multiple-choice questions authored by Developer or promoted Servants."
         },
+        "games": {
+          "type": "object",
+          "description": "Mini-games settings (Bethlehem Star Catcher, Shepherd Runner, Nativity Memory), daily limits, rewards, and Beirut verses toggle."
+        },
+        "extraQuizzes": {
+          "type": "array",
+          "description": "General knowledge and general Bible trivia quizzes editable by Servants."
+        },
+        "chapterQuestionOverrides": {
+          "type": "object",
+          "description": "Servant/Developer overrides for per-chapter Gospel quiz questions."
+        },
+        "quizPoints": {
+          "type": "object",
+          "description": "Configurable points awarded per correct answer across quiz categories."
+        },
         "updatedAt": {
           "type": "number"
         },
@@ -171,6 +187,22 @@
         "competitionAnswers": {
           "type": "object"
         },
+        "quizAnswers": {
+          "type": "object"
+        },
+        "dailyGamePlays": {
+          "type": "object",
+          "description": "Per-day per-game play counts keyed by YYYY-MM-DD__gameId."
+        },
+        "gameWins": {
+          "type": "number"
+        },
+        "gamePoints": {
+          "type": "number"
+        },
+        "points": {
+          "type": "number"
+        },
         "readerFontSize": {
           "type": "number"
         },
@@ -193,6 +225,16 @@
         },
         "updatedAt": {
           "type": "number"
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "deletedAt": {
+          "type": "number"
+        },
+        "deletedBy": {
+          "type": "string",
+          "maxLength": 128
         }
       },
       "required": [

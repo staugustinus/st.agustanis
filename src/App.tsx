@@ -4,6 +4,7 @@
  */
 
 import { useState } from 'react';
+import { Trophy } from 'lucide-react';
 import { AdminPanel } from './components/AdminPanel';
 import { AuthGate } from './components/AuthGate';
 import { BethlehemJourney } from './components/BethlehemJourney';
@@ -18,6 +19,7 @@ import { OfflineIndicator, PWABanner } from './components/PWABanner';
 import { QuoteAndPractices } from './components/QuoteAndPractices';
 import { ReadingBuddy } from './components/ReadingBuddy';
 import { ServantPanel } from './components/ServantPanel';
+import { SideMenuDrawer, type SideMenuTab } from './components/SideMenuDrawer';
 import { DEFAULT_LAYOUT_SETTINGS, DEFAULT_SECTION_ORDER } from './data/defaultConfig';
 import { formatNumber, getChapterKey, getDayPlan, getQuoteDayForPlanDay } from './data/readingPlan';
 import { useAppState } from './hooks/useAppState';
@@ -27,6 +29,8 @@ import type { PageSectionId } from './types';
 export default function App() {
   const [adminOpen, setAdminOpen] = useState(false);
   const [servantOpen, setServantOpen] = useState(false);
+  const [sideMenuOpen, setSideMenuOpen] = useState(false);
+  const [sideMenuTab, setSideMenuTab] = useState<SideMenuTab>('leaderboard');
   const [isReadingChapter, setIsReadingChapter] = useState(false);
 
   const {
@@ -59,16 +63,21 @@ export default function App() {
     toggleDayCompleted,
     togglePractice,
     answerCompetitionQuestion,
+    answerQuizQuestion,
+    consumeGamePlay,
+    recordGameWin,
     setReaderFontSize,
     dismissPwaBanner,
     saveConfig,
     saveServantContent,
     promoteParticipantRole,
+    deleteParticipantAccount,
     importConfig,
     resetConfigToDefaults,
     jumpToToday,
     refreshCloudUsers,
-  } = useAppState(adminOpen || servantOpen);
+    refreshLeaderboard,
+  } = useAppState(adminOpen || servantOpen, sideMenuOpen);
 
   const { isMusicPlaying, toggleMusic } = useCalmMusic();
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -241,8 +250,8 @@ export default function App() {
             className="max-w-2xl mx-auto text-base sm:text-lg text-stone-700 dark:text-stone-200 leading-relaxed text-balance"
           >
             {state.lang === 'ar'
-              ? `أهلاً ومرحباً بك يا ${activeUser?.fullName} — ${copy.heroSubtitle}`
-              : `Welcome, ${activeUser?.fullName} — ${copy.heroSubtitle}`}
+              ? `أهلاً ومرحباً بك — ${copy.heroSubtitle}`
+              : `Welcome — ${copy.heroSubtitle}`}
           </p>
         </div>
       );
@@ -342,6 +351,7 @@ export default function App() {
           sequentialLock={state.config.sequentialLock}
           isDayCompleted={isDayCompleted}
           passedChapters={passedChapters}
+          chapterQuestionOverrides={state.config.chapterQuestionOverrides}
           isChapterUnlocked={isChapterUnlocked}
           fontSize={readerFontSize}
           title={copy.gospelSectionTitle}
@@ -449,7 +459,6 @@ export default function App() {
             christmasTheme={christmasEnabled}
             musicPlaying={isMusicPlaying}
             familyName={copy.familyName}
-            userName={activeUser.fullName}
             isServant={activeUser.role === 'servant'}
             logoDataUrl={state.config.logoDataUrl}
             heroIcon={state.config.heroIcon}
@@ -461,6 +470,23 @@ export default function App() {
             onOpenAdmin={() => setAdminOpen(true)}
             onLogout={logoutUser}
           />
+
+          {/* Compact Fixed Side Handle Trigger for Leaderboard / Quizzes / Game */}
+          <button
+            type="button"
+            onClick={() => {
+              setSideMenuTab('leaderboard');
+              setSideMenuOpen(true);
+            }}
+            aria-label={state.lang === 'ar' ? 'فتح قائمة المتسابقين والمسابقات واللعبة' : 'Open Ranks, Quizzes & Game'}
+            title={state.lang === 'ar' ? 'المتسابقين · المسابقات · اللعبة' : 'Ranks · Quizzes · Game'}
+            className="fixed top-24 start-0 z-30 min-h-[48px] px-2.5 py-2 rounded-e-xl border border-s-0 border-stone-200 dark:border-white/15 bg-white/95 dark:bg-[#241B1E]/95 backdrop-blur-md shadow-lg text-[var(--accent)] hover:px-3.5 transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+          >
+            <Trophy className="w-4 h-4 shrink-0" />
+            <span className="text-[10px] font-extrabold leading-none text-stone-700 dark:text-stone-200">
+              {state.lang === 'ar' ? 'المنافسة' : 'Arena'}
+            </span>
+          </button>
 
           <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
             {resolvedSectionOrder.map((secId) => renderSection(secId))}
@@ -499,6 +525,7 @@ export default function App() {
         onGoogleSignOut={signOutDeveloperGoogle}
         onRefreshUsers={refreshCloudUsers}
         onPromoteUser={promoteParticipantRole}
+        onDeleteUser={deleteParticipantAccount}
         onClose={() => setAdminOpen(false)}
         onSaveConfig={saveConfig}
         onImportConfig={importConfig}
@@ -516,9 +543,40 @@ export default function App() {
           activeUserId={state.activeUserId}
           servantName={activeUser.fullName}
           onRefreshUsers={refreshCloudUsers}
+          onDeleteUser={deleteParticipantAccount}
           onClose={() => setServantOpen(false)}
           onSaveServantContent={saveServantContent}
           onNotify={showToast}
+        />
+      )}
+
+      {/* Side Menu Drawer: Leaderboard, Gospel Quizzes (<=10 Qs), and Mini-Game */}
+      {activeUser && (
+        <SideMenuDrawer
+          isOpen={sideMenuOpen}
+          initialTab={sideMenuTab}
+          lang={state.lang}
+          theme={state.theme}
+          config={state.config}
+          activeUser={activeUser}
+          allUsers={allKnownUsers}
+          readingPlan={readingPlan}
+          lentEndDate={lentEndDate}
+          passedChapters={passedChapters}
+          completedDays={completedDays}
+          onClose={() => setSideMenuOpen(false)}
+          onRefreshLeaderboard={refreshLeaderboard}
+          onAnswerQuizQuestion={answerQuizQuestion}
+          onAnswerCompetitionQuestion={answerCompetitionQuestion}
+          onConsumeGamePlay={consumeGamePlay}
+          onWinGame={(pts) => {
+            recordGameWin(pts);
+            showToast(
+              state.lang === 'ar'
+                ? `مبروك! ربحت +${formatNumber(pts, 'ar')} نقطة في ترتيب المتسابقين 🏆`
+                : `Victory! Earned +${pts} leaderboard points 🏆`
+            );
+          }}
         />
       )}
 
@@ -536,7 +594,7 @@ export default function App() {
           streak={stats.streak}
           percent={stats.percent}
           isReading={isReadingChapter}
-          paused={adminOpen || servantOpen}
+          paused={adminOpen || servantOpen || sideMenuOpen}
           onGoToReader={() => {
             document
               .querySelector('[data-el="reader"]')

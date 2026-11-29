@@ -133,7 +133,56 @@ export interface CompetitionConfig {
   descriptionEn: string;
   rewardAr?: string;
   rewardEn?: string;
+  pointsPerQuestion?: number;
   questions: CompetitionQuestion[];
+}
+
+export type GameId = 'star_catcher' | 'shepherd_runner' | 'nativity_memory';
+
+export interface GameConfigItem {
+  id: GameId;
+  enabled: boolean;
+  titleAr: string;
+  titleEn: string;
+  descriptionAr: string;
+  descriptionEn: string;
+  dailyLimit: number; // default 1 play per day per game
+  rewardPoints: number; // leaderboard points on win
+  targetScore: number; // target points or pairs to win
+  durationSeconds: number;
+}
+
+export interface GamesConfig {
+  showBeirutVerses: boolean;
+  items: GameConfigItem[];
+}
+
+export interface ExtraQuizConfigItem {
+  id: string;
+  category: 'general' | 'bible';
+  difficulty: 'standard' | 'medium' | 'very_hard';
+  enabled: boolean;
+  pointsPerQuestion: number;
+  titleAr: string;
+  titleEn: string;
+  subtitleAr: string;
+  subtitleEn: string;
+  questions: CompetitionQuestion[];
+}
+
+export interface ChapterQuestionOverride {
+  questionAr: string;
+  optionsAr: string[];
+  questionEn: string;
+  optionsEn: string[];
+  correctIndex: number;
+  disabled?: boolean;
+}
+
+export interface QuizPointsConfig {
+  gospelQuizPoints: number;
+  hardQuizPoints: number;
+  competitionQuizPoints: number;
 }
 
 export interface AppConfig {
@@ -166,6 +215,10 @@ export interface AppConfig {
   quotes: FatherQuote[];
   practices: WeeklyPractice[];
   competition?: CompetitionConfig;
+  games?: GamesConfig;
+  extraQuizzes?: ExtraQuizConfigItem[];
+  chapterQuestionOverrides?: Record<string, ChapterQuestionOverride>;
+  quizPoints?: QuizPointsConfig;
 }
 
 export interface UserAccount {
@@ -180,10 +233,18 @@ export interface UserAccount {
   passedChapters?: Record<string, boolean>;
   checkedPractices: Record<string, boolean>;
   competitionAnswers?: Record<string, number>;
+  quizAnswers?: Record<string, number>;
+  dailyGamePlays?: Record<string, number>;
+  gameWins?: number;
+  gamePoints?: number;
+  points?: number;
   readerFontSize: number;
   planStartDate?: string; // YYYY-MM-DD when user joined
   createdAt: string;
   updatedAt?: number;
+  deleted?: boolean;
+  deletedAt?: number;
+  deletedBy?: string;
 }
 
 export interface AppState {
