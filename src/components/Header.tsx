@@ -52,7 +52,7 @@ export const Header: React.FC<HeaderProps> = ({
       className="sticky top-0 z-30 border-b border-stone-200/80 dark:border-white/10 bg-[#FAF7F4]/95 dark:bg-[#181214]/95 backdrop-blur-md"
     >
       {christmasTheme && <div aria-hidden="true" className="h-1 w-full xmas-tricolor-bar" />}
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+      <div className="max-w-5xl mx-auto px-3 sm:px-6 min-h-16 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
         {/* Zone 1: Family Logo + Name */}
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <div
@@ -80,7 +80,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Zone 2: Quick Action Controls */}
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 shrink-0">
           {/* Servant Panel Button (Shown only to promoted Servants) */}
           {isServant && onOpenServant && (
             <button
@@ -168,9 +168,16 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={onOpenAdmin}
             aria-label={lang === 'ar' ? 'إعدادات المطورين' : 'Developer Settings'}
             title={lang === 'ar' ? 'إعدادات المطورين' : 'Developer Settings'}
-            className="min-w-[34px] min-h-[34px] sm:min-w-[38px] sm:min-h-[38px] app-control border border-stone-200 dark:border-white/15 bg-white/80 dark:bg-white/5 hover:bg-stone-100 dark:hover:bg-white/10 text-stone-700 dark:text-stone-200 flex items-center justify-center transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+            className={
+              isServant
+                ? 'min-h-[34px] sm:min-h-[38px] px-2 sm:px-2.5 py-1 app-control border border-[var(--accent)]/40 bg-[var(--accent-soft)] hover:bg-[var(--accent)] hover:text-white text-[var(--accent)] text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent)]'
+                : 'min-w-[34px] min-h-[34px] sm:min-w-[38px] sm:min-h-[38px] app-control border border-stone-200 dark:border-white/15 bg-white/80 dark:bg-white/5 hover:bg-stone-100 dark:hover:bg-white/10 text-stone-700 dark:text-stone-200 flex items-center justify-center transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent)]'
+            }
           >
-            <Settings className="w-4 h-4" />
+            <Settings className={isServant ? 'w-3.5 h-3.5 shrink-0' : 'w-4 h-4'} />
+            {isServant && (
+              <span>{lang === 'ar' ? 'إعدادات المطورين' : 'Dev Settings'}</span>
+            )}
           </button>
 
           {onLogout && (

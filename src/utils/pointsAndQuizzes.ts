@@ -39,6 +39,7 @@ export const POINTS_PER_DAY_COMPLETION = 5;
 export const POINTS_PER_QUIZ_CORRECT = 10;
 export const POINTS_PER_COMPETITION_CORRECT = 10;
 export const POINTS_PER_GAME_WIN = 15;
+export const REGISTRATION_BONUS_POINTS = 10;
 
 export function getEffectiveQuizPoints(config?: AppConfig): QuizPointsConfig {
   return {
@@ -131,6 +132,7 @@ export interface PointsBreakdown {
   competitionPoints: number;
   gameWins: number;
   gamePoints: number;
+  bonusPoints: number;
   totalPoints: number;
 }
 
@@ -217,10 +219,14 @@ export function calculateUserPointsBreakdown(
       ? Math.floor(user.gamePoints)
       : gameWins * POINTS_PER_GAME_WIN;
   const gamePoints = Math.max(0, Math.min(100000, rawGamePts));
+  const bonusPoints = Math.max(
+    0,
+    Math.min(10, Math.floor(Number(user.registrationBonus) || 0))
+  );
 
   const totalPoints = Math.min(
     200000,
-    readingPoints + quizPoints + competitionPoints + gamePoints
+    readingPoints + quizPoints + competitionPoints + gamePoints + bonusPoints
   );
 
   return {
@@ -232,6 +238,7 @@ export function calculateUserPointsBreakdown(
     competitionPoints,
     gameWins,
     gamePoints,
+    bonusPoints,
     totalPoints,
   };
 }

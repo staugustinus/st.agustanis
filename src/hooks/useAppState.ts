@@ -65,6 +65,7 @@ import {
   getGamePlayKey,
   getGamePlaysToday,
   POINTS_PER_GAME_WIN,
+  REGISTRATION_BONUS_POINTS,
 } from '../utils/pointsAndQuizzes';
 
 const STORAGE_KEY = 'yalla_negahaz_state_v2';
@@ -782,7 +783,8 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
         dailyGamePlays: {},
         gameWins: 0,
         gamePoints: 0,
-        points: 0,
+        registrationBonus: REGISTRATION_BONUS_POINTS,
+        points: REGISTRATION_BONUS_POINTS,
         readerFontSize: 21,
         planStartDate: effectiveStart,
         createdAt: nowIso,
@@ -797,6 +799,14 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
           [id]: newUser,
         },
       }));
+
+      setSummaryUsers((prev) => {
+        if (prev.length === 0) return prev;
+        const exists = prev.some((u) => u.id === newUser.id);
+        return exists
+          ? prev.map((u) => (u.id === newUser.id ? { ...u, ...newUser } : u))
+          : [...prev, newUser];
+      });
 
       await createParticipantInCloud(newUser, pinHash, stateRef.current.config);
       return { ok: true };
@@ -859,6 +869,10 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
           gamePoints: useLocalProgress
             ? localExisting!.gamePoints || 0
             : cloudLookup.data.gamePoints || 0,
+          registrationBonus:
+            typeof cloudLookup.data.registrationBonus === 'number'
+              ? cloudLookup.data.registrationBonus
+              : localExisting?.registrationBonus || 0,
           points: useLocalProgress
             ? localExisting!.points
             : cloudLookup.data.points,
@@ -1247,11 +1261,15 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
         config: stamped,
       }));
 
-      if (!isAdminVerified) {
+      const isServantUser = activeUser?.role === 'servant';
+      if (!isAdminVerified && !isServantUser) {
         return { ok: true, syncedToCloud: false, error: 'not-admin-auth' };
       }
 
-      const cloudRes = await publishAppConfigToCloud(stamped);
+      const cloudRes = await publishAppConfigToCloud(
+        stamped,
+        !isAdminVerified ? activeUser?.cloudId : undefined
+      );
       if (cloudRes.ok && cloudRes.updatedAt) {
         setState((prev) => ({
           ...prev,
@@ -1267,7 +1285,7 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
         error: cloudRes.error,
       };
     },
-    [isAdminVerified]
+    [isAdminVerified, activeUser?.role, activeUser?.cloudId]
   );
 
   const importConfig = useCallback(
@@ -1280,11 +1298,15 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
         ...prev,
         config: merged,
       }));
-      if (isAdminVerified) {
-        await publishAppConfigToCloud(merged);
+      const isServantUser = activeUser?.role === 'servant';
+      if (isAdminVerified || isServantUser) {
+        await publishAppConfigToCloud(
+          merged,
+          !isAdminVerified ? activeUser?.cloudId : undefined
+        );
       }
     },
-    [isAdminVerified]
+    [isAdminVerified, activeUser?.role, activeUser?.cloudId]
   );
 
   const resetConfigToDefaults = useCallback(async () => {
@@ -1293,10 +1315,14 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
       updatedAt: Date.now(),
     };
     setState((prev) => ({ ...prev, config: resetCfg }));
-    if (isAdminVerified) {
-      await publishAppConfigToCloud(resetCfg);
+    const isServantUser = activeUser?.role === 'servant';
+    if (isAdminVerified || isServantUser) {
+      await publishAppConfigToCloud(
+        resetCfg,
+        !isAdminVerified ? activeUser?.cloudId : undefined
+      );
     }
-  }, [isAdminVerified]);
+  }, [isAdminVerified, activeUser?.role, activeUser?.cloudId]);
 
   const saveServantContent = useCallback(
     async (

@@ -448,10 +448,13 @@ function sanitizeElementColors(colors?: ElementColorsConfig): ElementColorsConfi
 }
 
 export async function publishAppConfigToCloud(
-  config: AppConfig
+  config: AppConfig,
+  servantDocId?: string
 ): Promise<{ ok: boolean; updatedAt?: number; error?: string }> {
   const currentUser = auth.currentUser;
-  if (!isVerifiedAdminUser(currentUser)) {
+  const adminVerified = isVerifiedAdminUser(currentUser);
+  const resolvedServantId = !adminVerified && servantDocId ? servantDocId.slice(0, 128) : '';
+  if (!adminVerified && !resolvedServantId) {
     return { ok: false, error: 'not-admin-auth' };
   }
 
@@ -463,9 +466,9 @@ export async function publishAppConfigToCloud(
 
   const payload = {
     logoDataUrl: logoStr,
-    accentColor: config.accentColor || '#DC2626',
-    lightCanvasColor: config.lightCanvasColor || '#FAF7F4',
-    darkCanvasColor: config.darkCanvasColor || '#181214',
+    accentColor: (config.accentColor || '#DC2626').slice(0, 20),
+    lightCanvasColor: (config.lightCanvasColor || '#FAF7F4').slice(0, 20),
+    darkCanvasColor: (config.darkCanvasColor || '#181214').slice(0, 20),
     lightTextColor: (config.lightTextColor || '').slice(0, 20),
     darkTextColor: (config.darkTextColor || '').slice(0, 20),
     fontPreset: config.fontPreset || 'cairo',
@@ -479,8 +482,8 @@ export async function publishAppConfigToCloud(
     elementColors: sanitizeElementColors(config.elementColors),
     journeyMigrated: true,
     pin2027Migrated: true,
-    lentStartDate: config.lentStartDate || getTodayDateString(),
-    lentEndDate: config.lentEndDate || DEFAULT_COMPETITION_END_DATE,
+    lentStartDate: (config.lentStartDate || getTodayDateString()).slice(0, 20),
+    lentEndDate: (config.lentEndDate || DEFAULT_COMPETITION_END_DATE).slice(0, 20),
     sequentialLock: Boolean(config.sequentialLock),
     christmasTheme: config.christmasTheme !== false,
     copy: config.copy,
@@ -492,7 +495,7 @@ export async function publishAppConfigToCloud(
     chapterQuestionOverrides: sanitizeChapterOverrides(config.chapterQuestionOverrides),
     quizPoints: sanitizeQuizPoints(config.quizPoints),
     updatedAt: now,
-    updatedBy: currentUser!.uid,
+    updatedBy: adminVerified ? currentUser!.uid : resolvedServantId,
   };
 
   try {
@@ -626,6 +629,7 @@ export async function lookupParticipantInCloud(
     dailyGamePlays?: Record<string, number>;
     gameWins?: number;
     gamePoints?: number;
+    registrationBonus?: number;
     points?: number;
     readerFontSize: number;
     planStartDate: string;
@@ -660,6 +664,7 @@ export async function lookupParticipantInCloud(
         dailyGamePlays?: Record<string, number>;
         gameWins?: number;
         gamePoints?: number;
+        registrationBonus?: number;
         points?: number;
         readerFontSize: number;
         planStartDate: string;
@@ -690,6 +695,7 @@ function buildSummaryEntry(user: UserAccount, docId: string, config: AppConfig) 
     quizAnswers: user.quizAnswers || {},
     gameWins: pts.gameWins,
     gamePoints: pts.gamePoints,
+    registrationBonus: pts.bonusPoints,
     points: pts.totalPoints,
     planStartDate: (user.planStartDate || getTodayDateString()).slice(0, 20),
     completedChapters: metrics.completedChapters,
@@ -850,6 +856,7 @@ export async function createParticipantInCloud(
     dailyGamePlays: sanitizeDailyGamePlays(user.dailyGamePlays),
     gameWins: pts.gameWins,
     gamePoints: pts.gamePoints,
+    registrationBonus: pts.bonusPoints,
     points: pts.totalPoints,
     readerFontSize: Math.max(12, Math.min(40, user.readerFontSize || 21)),
     planStartDate: (user.planStartDate || getTodayDateString()).slice(0, 20),
@@ -1021,6 +1028,7 @@ export async function deleteParticipantInCloud(params: {
       points: 0,
       gameWins: 0,
       gamePoints: 0,
+      registrationBonus: 0,
       dailyGamePlays: {},
       completedDays: [],
       passedChapters: {},
@@ -1074,6 +1082,7 @@ export async function promoteParticipantRoleInCloud(
         quizAnswers: user.quizAnswers || {},
         gameWins: pts.gameWins,
         gamePoints: pts.gamePoints,
+        registrationBonus: pts.bonusPoints,
         points: pts.totalPoints,
         readerFontSize: Math.max(12, Math.min(40, user.readerFontSize || 21)),
         planStartDate: (user.planStartDate || getTodayDateString()).slice(0, 20),
@@ -1153,6 +1162,8 @@ function mapParticipantDoc(id: string, data: Record<string, unknown>): UserAccou
         : {},
     gameWins: typeof data.gameWins === 'number' ? data.gameWins : 0,
     gamePoints: typeof data.gamePoints === 'number' ? data.gamePoints : 0,
+    registrationBonus:
+      typeof data.registrationBonus === 'number' ? data.registrationBonus : 0,
     points: typeof data.points === 'number' ? data.points : undefined,
     readerFontSize:
       typeof data.readerFontSize === 'number' ? data.readerFontSize : 21,

@@ -76,6 +76,7 @@ interface AdminPanelProps {
   activeUserId: string | null;
   adminEmail: string | null;
   isAdminVerified: boolean;
+  isServant?: boolean;
   onGoogleSignIn: () => Promise<{
     ok: boolean;
     errorCode?: string;
@@ -182,6 +183,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   activeUserId,
   adminEmail,
   isAdminVerified,
+  isServant = false,
   onGoogleSignIn,
   onGoogleSignOut,
   onRefreshUsers,
@@ -224,10 +226,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const jsonFileInputRef = useRef<HTMLInputElement>(null);
   const wasOpenRef = useRef(false);
 
-  // Reset lock ONLY when modal opens from closed state (never kick developer out on background syncs)
+  // Reset lock ONLY when modal opens from closed state (never kick developer/servant out on background syncs)
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
-      setUnlocked(false);
+      setUnlocked(Boolean(isServant || isAdminVerified));
       setPinInput('');
       setPinError(false);
       setDraft(config);
@@ -237,7 +239,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setVisibleUsersCount(50);
     }
     wasOpenRef.current = isOpen;
-  }, [isOpen, config, lang]);
+  }, [isOpen, config, lang, isServant, isAdminVerified]);
 
   if (!isOpen) return null;
 
@@ -565,7 +567,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const handleDeleteAccount = async (user: UserAccount, rowKey: string) => {
     if (!onDeleteUser) return;
-    if (!isAdminVerified) {
+    if (!isAdminVerified && !isServant) {
       onNotify(
         lang === 'ar'
           ? 'اربط حساب المطور بجوجل أولاً للتمكّن من حذف الحسابات'
@@ -768,8 +770,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   ? 'عدّل ما تشاء ثم اضغط "حفظ التعديلات" لتطبيق التغييرات'
                   : 'Edit any setting then click "Save Changes" to apply'
                 : lang === 'ar'
-                ? 'هذه المنطقة مخصّصة للمطورين فقط'
-                : 'Restricted to developers only'}
+                ? 'هذه المنطقة مخصّصة للمطورين والخدام فقط'
+                : 'Restricted to developers and servants only'}
             </p>
           </div>
           <button
@@ -836,7 +838,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             {/* Live Cloud Sync Bar */}
             <div
               className={`px-4 py-2.5 border-b border-stone-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 shrink-0 ${
-                isAdminVerified
+                isAdminVerified || isServant
                   ? 'bg-emerald-50/80 dark:bg-emerald-950/25'
                   : 'bg-amber-50/80 dark:bg-amber-950/20'
               }`}
@@ -849,6 +851,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       {lang === 'ar'
                         ? `النشر السحابي المباشر مفعّل (${adminEmail}) — كل تعديل يظهر فوراً لجميع المسجلين`
                         : `Live Cloud Sync Active (${adminEmail})`}
+                    </span>
+                  </>
+                ) : isServant ? (
+                  <>
+                    <Cloud className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span className="font-bold text-emerald-800 dark:text-emerald-200">
+                      {lang === 'ar'
+                        ? 'صلاحية الخادم مفعّلة — كل تعديل في الإعدادات يُحفظ ويُنشر فوراً لجميع المسجلين'
+                        : 'Servant Live Sync Active — all settings publish immediately to everyone'}
                     </span>
                   </>
                 ) : (
@@ -876,7 +887,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <LogOut className="w-3 h-3" />
                   <span>{lang === 'ar' ? 'فصل جوجل' : 'Disconnect'}</span>
                 </button>
-              ) : (
+              ) : isServant ? null : (
                 <button
                   type="button"
                   disabled={googleAuthBusy}
@@ -1127,7 +1138,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               {activeTab === 'users' && (
                 <div className="space-y-4">
                   {/* Cloud Verification Callout or Live Sync Refresh */}
-                  {!isAdminVerified ? (
+                  {!(isAdminVerified || isServant) ? (
                     <div className="p-3.5 app-control border border-amber-300 dark:border-amber-500/40 bg-amber-50/90 dark:bg-amber-950/25 flex flex-wrap items-center justify-between gap-2.5">
                       <div className="text-xs text-amber-900 dark:text-amber-100 leading-relaxed">
                         <span className="font-bold block">
@@ -1336,7 +1347,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               </div>
 
                               <div className="text-end tabular-nums flex flex-wrap items-center gap-1.5">
-                                {onPromoteUser && (
+                                {onPromoteUser && (!isServant || isAdminVerified) && (
                                   <button
                                     type="button"
                                     disabled={isPromotingThis}

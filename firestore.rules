@@ -126,7 +126,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'fullName', 'pinHash', 'role', 'currentDay', 'completedDays',
           'passedChapters', 'checkedPractices', 'competitionAnswers',
-          'quizAnswers', 'dailyGamePlays', 'gameWins', 'gamePoints', 'points', 'readerFontSize',
+          'quizAnswers', 'dailyGamePlays', 'gameWins', 'gamePoints', 'registrationBonus', 'points', 'readerFontSize',
           'planStartDate', 'completedChapters', 'percent', 'streak',
           'createdAt', 'updatedAt', 'deleted', 'deletedAt', 'deletedBy'
         ])
@@ -144,6 +144,7 @@ service cloud.firestore {
         && (!('dailyGamePlays' in data) || data.dailyGamePlays is map)
         && (!('gameWins' in data) || (data.gameWins is number && data.gameWins >= 0 && data.gameWins <= 5000))
         && (!('gamePoints' in data) || (data.gamePoints is number && data.gamePoints >= 0 && data.gamePoints <= 100000))
+        && (!('registrationBonus' in data) || (data.registrationBonus is number && data.registrationBonus >= 0 && data.registrationBonus <= 10))
         && (!('points' in data) || (data.points is number && data.points >= 0 && data.points <= 200000))
         && data.readerFontSize is number && data.readerFontSize >= 12 && data.readerFontSize <= 40
         && data.planStartDate is string && data.planStartDate.size() <= 20
@@ -157,31 +158,24 @@ service cloud.firestore {
         && (!('deletedBy' in data) || (data.deletedBy is string && data.deletedBy.size() <= 128));
     }
 
-    // Shared app configuration: readable by all users, writable by admins (full) or promoted servants (content/competitions/games)
+    // Shared app configuration: readable by all users, writable by admins and promoted servants
     match /app_config/{configId} {
       allow get: if isValidId(configId) && configId == 'main';
       allow list: if false;
-      allow create: if isAdmin() && isValidId(configId) && configId == 'main' && isValidAppConfig(incoming()) && incoming().updatedBy == request.auth.uid;
+      allow create: if isValidId(configId)
+        && configId == 'main'
+        && isValidAppConfig(incoming())
+        && (
+          (isAdmin() && incoming().updatedBy == request.auth.uid) ||
+          isVerifiedServant(incoming().updatedBy)
+        );
       allow update: if resource != null
         && isValidId(configId)
         && configId == 'main'
         && isValidAppConfig(incoming())
         && (
           (isAdmin() && incoming().updatedBy == request.auth.uid) ||
-          (
-            isVerifiedServant(incoming().updatedBy)
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'quotes', 'practices', 'competition',
-              'games', 'extraQuizzes', 'chapterQuestionOverrides', 'quizPoints',
-              'lentStartDate', 'lentEndDate',
-              'accentColor', 'lightCanvasColor', 'darkCanvasColor',
-              'lightTextColor', 'darkTextColor', 'fontPreset',
-              'radiusPreset', 'cardStyle', 'heroIcon', 'heroIconSize',
-              'progressStyle', 'sectionOrder', 'layoutSettings', 'elementColors',
-              'christmasTheme',
-              'updatedAt', 'updatedBy'
-            ])
-          )
+          isVerifiedServant(incoming().updatedBy)
         );
       allow delete: if false;
     }
@@ -206,7 +200,7 @@ service cloud.firestore {
             && incoming().id == existing().id
             && incoming().createdAt == existing().createdAt
             && incoming().pinHash == existing().pinHash
-            && !incoming().diff(existing()).affectedKeys().hasAny(['role', 'deleted', 'deletedAt', 'deletedBy'])
+            && !incoming().diff(existing()).affectedKeys().hasAny(['role', 'deleted', 'deletedAt', 'deletedBy', 'registrationBonus'])
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'currentDay', 'completedDays', 'passedChapters', 'checkedPractices',
               'competitionAnswers', 'quizAnswers', 'dailyGamePlays',
@@ -230,7 +224,7 @@ service cloud.firestore {
             && (!('role' in incoming()) || incoming().role == 'member')
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'deleted', 'deletedAt', 'deletedBy', 'pinHash', 'fullName',
-              'role', 'points', 'gameWins', 'gamePoints', 'dailyGamePlays',
+              'role', 'points', 'gameWins', 'gamePoints', 'registrationBonus', 'dailyGamePlays',
               'completedDays', 'passedChapters', 'checkedPractices',
               'competitionAnswers', 'quizAnswers', 'completedChapters',
               'percent', 'streak', 'updatedAt'

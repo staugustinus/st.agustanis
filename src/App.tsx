@@ -447,7 +447,17 @@ export default function App() {
           onToggleTheme={toggleTheme}
           onToggleMusic={() => void toggleMusic()}
           onOpenAdmin={() => setAdminOpen(true)}
-          onRegister={registerUser}
+          onRegister={async (fullName, pin) => {
+            const res = await registerUser(fullName, pin);
+            if (res.ok) {
+              showToast(
+                state.lang === 'ar'
+                  ? 'أهلاً بك! حصلت على +١٠ نقاط بونص للتسجيل لأول مرة 🎉'
+                  : 'Welcome! You earned +10 registration bonus points 🎉'
+              );
+            }
+            return res;
+          }}
           onLogin={loginUser}
         />
       ) : (
@@ -521,6 +531,7 @@ export default function App() {
         activeUserId={state.activeUserId}
         adminEmail={adminUser?.email || null}
         isAdminVerified={isAdminVerified}
+        isServant={activeUser?.role === 'servant'}
         onGoogleSignIn={signInDeveloperGoogle}
         onGoogleSignOut={signOutDeveloperGoogle}
         onRefreshUsers={refreshCloudUsers}

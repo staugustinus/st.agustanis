@@ -370,6 +370,16 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
                       ? `الألعاب: ${formatNumber(activeUserBreakdown.gamePoints, 'ar')}`
                       : `Games: ${activeUserBreakdown.gamePoints}`}
                   </span>
+                  {activeUserBreakdown.bonusPoints > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                        {lang === 'ar'
+                          ? `بونص التسجيل: +${formatNumber(activeUserBreakdown.bonusPoints, 'ar')}`
+                          : `Bonus: +${activeUserBreakdown.bonusPoints}`}
+                      </span>
+                    </>
+                  )}
                 </div>
 
                 {rankClimbNotice && (

@@ -200,6 +200,10 @@
         "gamePoints": {
           "type": "number"
         },
+        "registrationBonus": {
+          "type": "number",
+          "description": "One-time welcome bonus points awarded upon first registration."
+        },
         "points": {
           "type": "number"
         },
@@ -288,7 +292,7 @@
   "firestore": {
     "/app_config/{configId}": {
       "schema": { "$ref": "#/entities/AppConfig" },
-      "description": "Shared live app configuration (main document) readable by all users and writable by verified admins or (for quotes/practices/competition) promoted servants."
+      "description": "Shared live app configuration (main document) readable by all users and fully writable by verified admins or promoted servants."
     },
     "/participants/{participantId}": {
       "schema": { "$ref": "#/entities/Participant" },

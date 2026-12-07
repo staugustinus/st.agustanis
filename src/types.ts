@@ -237,6 +237,7 @@ export interface UserAccount {
   dailyGamePlays?: Record<string, number>;
   gameWins?: number;
   gamePoints?: number;
+  registrationBonus?: number;
   points?: number;
   readerFontSize: number;
   planStartDate?: string; // YYYY-MM-DD when user joined

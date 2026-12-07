@@ -373,6 +373,14 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               </p>
             )}
 
+            {mode === 'register' && (
+              <div className="px-3 py-2 app-control border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-bold text-center">
+                {lang === 'ar'
+                  ? 'هدية ترحيبية: +١٠ نقاط بونص عند التسجيل لأول مرة'
+                  : 'Welcome gift: +10 bonus points on your first registration'}
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={submitting}
