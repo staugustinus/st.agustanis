@@ -111,6 +111,10 @@
           "type": "array",
           "description": "General knowledge and general Bible trivia quizzes editable by Servants."
         },
+        "medGkMigrated": {
+          "type": "boolean",
+          "description": "Tracks whether default medium general knowledge quizzes were migrated or explicitly removed by Servants."
+        },
         "chapterQuestionOverrides": {
           "type": "object",
           "description": "Servant/Developer overrides for per-chapter Gospel quiz questions."

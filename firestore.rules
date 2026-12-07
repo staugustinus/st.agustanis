@@ -82,7 +82,7 @@ service cloud.firestore {
           'journeyMigrated', 'pin2027Migrated',
           'lentStartDate', 'lentEndDate', 'sequentialLock', 'christmasTheme',
           'copy', 'quotes', 'practices', 'competition',
-          'games', 'extraQuizzes', 'chapterQuestionOverrides', 'quizPoints',
+          'games', 'extraQuizzes', 'medGkMigrated', 'chapterQuestionOverrides', 'quizPoints',
           'updatedAt', 'updatedBy'
         ])
         && (!('sectionOrder' in data) || (data.sectionOrder is list && data.sectionOrder.size() <= 10))
@@ -92,6 +92,7 @@ service cloud.firestore {
         && (!('competition' in data) || isValidCompetition(data.competition))
         && (!('games' in data) || isValidGamesConfig(data.games))
         && (!('extraQuizzes' in data) || (data.extraQuizzes is list && data.extraQuizzes.size() <= 30))
+        && (!('medGkMigrated' in data) || data.medGkMigrated is bool)
         && (!('chapterQuestionOverrides' in data) || data.chapterQuestionOverrides is map)
         && (!('quizPoints' in data) || isValidQuizPoints(data.quizPoints))
         && (!('fontPreset' in data) || data.fontPreset in ['cairo', 'tajawal', 'almarai', 'amiri', 'rubik'])
@@ -264,7 +265,11 @@ service cloud.firestore {
         && incoming().keys().hasOnly(['entries', 'updatedAt'])
         && incoming().entries is map
         && incoming().entries.size() <= 400
-        && incoming().updatedAt is number;
+        && incoming().updatedAt is number
+        && (
+          isAdmin() ||
+          incoming().entries.diff(existing().entries).affectedKeys().size() <= 1
+        );
       allow delete: if false;
     }
 

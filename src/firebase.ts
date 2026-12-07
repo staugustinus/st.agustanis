@@ -297,7 +297,7 @@ function sanitizeGamesConfig(games?: GamesConfig): GamesConfig {
 }
 
 function sanitizeExtraQuizzes(extraQuizzes?: ExtraQuizConfigItem[]): ExtraQuizConfigItem[] {
-  const source = Array.isArray(extraQuizzes) && extraQuizzes.length > 0
+  const source = Array.isArray(extraQuizzes)
     ? extraQuizzes
     : getEffectiveExtraQuizzes();
   return source.slice(0, 30).map((eq, idx) => ({
@@ -492,6 +492,7 @@ export async function publishAppConfigToCloud(
     competition: sanitizeCompetition(config.competition),
     games: sanitizeGamesConfig(config.games),
     extraQuizzes: sanitizeExtraQuizzes(config.extraQuizzes),
+    medGkMigrated: Boolean(config.medGkMigrated),
     chapterQuestionOverrides: sanitizeChapterOverrides(config.chapterQuestionOverrides),
     quizPoints: sanitizeQuizPoints(config.quizPoints),
     updatedAt: now,
@@ -522,6 +523,7 @@ export async function publishServantContentToCloud(
     competition: sanitizeCompetition(config.competition),
     games: sanitizeGamesConfig(config.games),
     extraQuizzes: sanitizeExtraQuizzes(config.extraQuizzes),
+    medGkMigrated: Boolean(config.medGkMigrated),
     chapterQuestionOverrides: sanitizeChapterOverrides(config.chapterQuestionOverrides),
     quizPoints: sanitizeQuizPoints(config.quizPoints),
     lentStartDate: (config.lentStartDate || getTodayDateString()).slice(0, 20),
@@ -548,7 +550,7 @@ export async function publishServantContentToCloud(
   try {
     const snap = await getDoc(ref);
     if (!snap.exists()) {
-      return { ok: false, error: 'config-not-initialized' };
+      return publishAppConfigToCloud(config, servantDocId);
     }
     await updateDoc(ref, patch);
     return { ok: true, updatedAt: now };
@@ -1111,7 +1113,7 @@ export async function promoteParticipantRoleInCloud(
 
 export function subscribeParticipantSelf(
   docId: string,
-  onUpdate: (patch: { role: ParticipantRole }) => void
+  onUpdate: (patch: { role: ParticipantRole; deleted?: boolean }) => void
 ): Unsubscribe {
   return onSnapshot(
     doc(db, 'participants', docId),
@@ -1119,7 +1121,7 @@ export function subscribeParticipantSelf(
       if (!snap.exists()) return;
       const data = snap.data() as Record<string, unknown>;
       const role: ParticipantRole = data.role === 'servant' ? 'servant' : 'member';
-      onUpdate({ role });
+      onUpdate({ role, deleted: data.deleted === true });
     },
     (error) => {
       handleFirestoreError(error, OperationType.GET, `participants/${docId}`);

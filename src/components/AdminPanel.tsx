@@ -702,9 +702,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       'نسبة الإنجاز %',
       'أيام متتالية',
     ].join(',');
+    const sanitizeCsvCell = (val: unknown) => {
+      const str = String(val ?? '');
+      const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
     const lines = filteredUserRows.map((r) =>
       [
-        `"${r.user.fullName.replace(/"/g, '""')}"`,
+        sanitizeCsvCell(r.user.fullName),
         r.startDate,
         r.completedDaysCount,
         r.userTotalDays,
@@ -1645,8 +1650,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         </div>
                         <div className="text-xs text-stone-500 dark:text-stone-400">
                           {lang === 'ar'
-                            ? 'يظهر للجميع عند الحفظ ويتحكم فيه المطور فقط'
-                            : 'Controlled exclusively by Developers and synced to all users'}
+                            ? 'يظهر للجميع عند الحفظ ويتحكم فيه المطورون والخدام'
+                            : 'Controlled by Developers & Servants and synced to all users'}
                         </div>
                       </div>
                     </div>

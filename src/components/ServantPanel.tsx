@@ -313,18 +313,22 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
     if (effectiveExtraQuizzes.length <= 1) return;
     const removed = effectiveExtraQuizzes[idx];
     const nextList = effectiveExtraQuizzes.filter((_, i) => i !== idx);
-    if (
+    const deletedAllMed = Boolean(
       removed?.id.startsWith('gk_med_') &&
-      !nextList.some((q) => q.id.startsWith('gk_med_')) &&
-      typeof window !== 'undefined'
-    ) {
+      !nextList.some((q) => q.id.startsWith('gk_med_'))
+    );
+    if (deletedAllMed && typeof window !== 'undefined') {
       try {
         localStorage.setItem('yalla_servant_deleted_med_gk', '1');
       } catch {
         // ignore storage errors
       }
     }
-    updateExtraQuizList(nextList);
+    updateDraft((prev) => ({
+      ...prev,
+      extraQuizzes: nextList,
+      ...(deletedAllMed ? { medGkMigrated: true } : {}),
+    }));
     setSelectedExtraQuizIdx((prev) => Math.max(0, Math.min(nextList.length - 1, prev)));
   };
 
@@ -550,9 +554,14 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
       'نتيجة المسابقة',
       'أيام متتالية',
     ].join(',');
+    const sanitizeCsvCell = (val: unknown) => {
+      const str = String(val ?? '');
+      const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
     const lines = filteredUserRows.map((r) =>
       [
-        `"${r.user.fullName.replace(/"/g, '""')}"`,
+        sanitizeCsvCell(r.user.fullName),
         r.user.role === 'servant' ? 'خادم' : 'مشارك',
         r.startDate,
         r.completedDaysCount,

@@ -217,6 +217,7 @@ export interface AppConfig {
   competition?: CompetitionConfig;
   games?: GamesConfig;
   extraQuizzes?: ExtraQuizConfigItem[];
+  medGkMigrated?: boolean;
   chapterQuestionOverrides?: Record<string, ChapterQuestionOverride>;
   quizPoints?: QuizPointsConfig;
 }

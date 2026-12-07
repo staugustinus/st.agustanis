@@ -158,13 +158,13 @@ function mergeConfig(
       ? getEffectiveGamesConfig({ ...base, games: incoming.games })
       : base.games || DEFAULT_GAMES_CONFIG,
     extraQuizzes: (() => {
-      const resolved =
-        Array.isArray(incoming.extraQuizzes) && incoming.extraQuizzes.length > 0
-          ? incoming.extraQuizzes
-          : base.extraQuizzes || getEffectiveExtraQuizzes();
+      const resolved = Array.isArray(incoming.extraQuizzes)
+        ? incoming.extraQuizzes
+        : base.extraQuizzes || getEffectiveExtraQuizzes();
       const servantDeletedMed =
-        typeof window !== 'undefined' &&
-        localStorage.getItem('yalla_servant_deleted_med_gk') === '1';
+        Boolean(incoming.medGkMigrated || base.medGkMigrated) ||
+        (typeof window !== 'undefined' &&
+          localStorage.getItem('yalla_servant_deleted_med_gk') === '1');
       if (!servantDeletedMed && !resolved.some((q) => q.id.startsWith('gk_med_'))) {
         const defaultMed = getEffectiveExtraQuizzes().filter((q) =>
           q.id.startsWith('gk_med_')
@@ -173,6 +173,7 @@ function mergeConfig(
       }
       return resolved;
     })(),
+    medGkMigrated: Boolean(incoming.medGkMigrated || base.medGkMigrated),
     chapterQuestionOverrides:
       incoming.chapterQuestionOverrides !== undefined
         ? incoming.chapterQuestionOverrides
@@ -379,15 +380,25 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
   const isServant = activeUser?.role === 'servant';
   const canViewAllUsers = isAdminVerified || isServant;
 
-  // Listen to live role updates for the currently signed-in participant
+  // Listen to live role updates & account deletion for the currently signed-in participant
   useEffect(() => {
     const cloudId = activeUser?.cloudId;
     const userId = activeUser?.id;
     if (!cloudId || !userId) return;
-    return subscribeParticipantSelf(cloudId, ({ role }) => {
+    return subscribeParticipantSelf(cloudId, ({ role, deleted }) => {
       setState((prev) => {
         const current = prev.users[userId];
-        if (!current || (current.role || 'member') === role) return prev;
+        if (!current) return prev;
+        if (deleted) {
+          const nextUsers = { ...prev.users };
+          delete nextUsers[userId];
+          return {
+            ...prev,
+            activeUserId: prev.activeUserId === userId ? null : prev.activeUserId,
+            users: nextUsers,
+          };
+        }
+        if ((current.role || 'member') === role) return prev;
         return {
           ...prev,
           users: {
@@ -900,6 +911,30 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
         return { ok: true };
       }
 
+      if (
+        cloudLookup.deletedPreviously ||
+        (!cloudLookup.exists && !cloudLookup.offlineOrError && Boolean(localExisting?.cloudId))
+      ) {
+        if (localExisting) {
+          setState((prev) => {
+            const nextUsers = { ...prev.users };
+            delete nextUsers[id];
+            return {
+              ...prev,
+              activeUserId: prev.activeUserId === id ? null : prev.activeUserId,
+              users: nextUsers,
+            };
+          });
+        }
+        return {
+          ok: false,
+          error:
+            stateRef.current.lang === 'ar'
+              ? 'تم حذف هذا الحساب من قِبل الخدام أو المطورين. يمكنك التسجيل بحساب جديد.'
+              : 'This account was deleted by servants or developers. You may register a new account.',
+        };
+      }
+
       if (!localExisting) {
         return {
           ok: false,
@@ -1139,13 +1174,16 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
   const answerCompetitionQuestion = useCallback(
     (questionId: string, optionIndex: number) => {
       updateActiveUser(
-        (u) => ({
-          ...u,
-          competitionAnswers: {
-            ...(u.competitionAnswers || {}),
-            [questionId]: optionIndex,
-          },
-        }),
+        (u) => {
+          if (typeof u.competitionAnswers?.[questionId] === 'number') return u;
+          return {
+            ...u,
+            competitionAnswers: {
+              ...(u.competitionAnswers || {}),
+              [questionId]: optionIndex,
+            },
+          };
+        },
         { syncSummary: true, immediate: true }
       );
     },
@@ -1337,6 +1375,8 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
         competition: nextConfig.competition,
         games: nextConfig.games || stateRef.current.config.games,
         extraQuizzes: nextConfig.extraQuizzes || stateRef.current.config.extraQuizzes,
+        medGkMigrated:
+          nextConfig.medGkMigrated ?? stateRef.current.config.medGkMigrated,
         chapterQuestionOverrides:
           nextConfig.chapterQuestionOverrides ?? stateRef.current.config.chapterQuestionOverrides,
         quizPoints: nextConfig.quizPoints || stateRef.current.config.quizPoints,
