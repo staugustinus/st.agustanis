@@ -119,6 +119,10 @@
           "type": "boolean",
           "description": "Tracks whether default medium general knowledge quizzes were migrated or explicitly removed by Servants."
         },
+        "onePointPerQuizMigrated": {
+          "type": "boolean",
+          "description": "Tracks whether quiz/competition points were migrated to 1 point per question (10 points per 10-question quiz)."
+        },
         "chapterQuestionOverrides": {
           "type": "object",
           "description": "Servant/Developer overrides for per-chapter Gospel quiz questions."

@@ -117,9 +117,9 @@ export const DEFAULT_GAMES_CONFIG: GamesConfig = {
 };
 
 export const DEFAULT_QUIZ_POINTS: QuizPointsConfig = {
-  gospelQuizPoints: 10,
-  hardQuizPoints: 15,
-  competitionQuizPoints: 10,
+  gospelQuizPoints: 1,
+  hardQuizPoints: 1,
+  competitionQuizPoints: 1,
 };
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -145,6 +145,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   christmasTheme: true,
   adminPinEnabled: true,
   adminPin: '2027',
+  onePointPerQuizMigrated: true,
   copy: DEFAULT_COPY,
   quotes: DEFAULT_QUOTES,
   practices: DEFAULT_PRACTICES,
@@ -156,7 +157,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     descriptionEn: 'Answer the fellowship competition questions prepared by the servants.',
     rewardAr: '',
     rewardEn: '',
-    pointsPerQuestion: 10,
+    pointsPerQuestion: 1,
     questions: [],
   },
   games: DEFAULT_GAMES_CONFIG,

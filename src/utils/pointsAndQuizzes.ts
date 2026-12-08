@@ -36,8 +36,8 @@ import type {
 export const MAX_QUESTIONS_PER_QUIZ = 10;
 export const POINTS_PER_CHAPTER = 10;
 export const POINTS_PER_DAY_COMPLETION = 5;
-export const POINTS_PER_QUIZ_CORRECT = 10;
-export const POINTS_PER_COMPETITION_CORRECT = 10;
+export const POINTS_PER_QUIZ_CORRECT = 1;
+export const POINTS_PER_COMPETITION_CORRECT = 1;
 export const POINTS_PER_GAME_WIN = 15;
 export const REGISTRATION_BONUS_POINTS = 10;
 

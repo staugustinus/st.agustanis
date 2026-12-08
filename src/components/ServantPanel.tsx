@@ -1284,9 +1284,16 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
               {compSubTab === 'chapters' && (
                 <div className="space-y-5">
                   <div className="p-4 app-control border border-stone-200 dark:border-white/10 bg-stone-50/70 dark:bg-black/20 space-y-3">
-                    <h3 className="text-sm font-bold text-stone-900 dark:text-white">
-                      {lang === 'ar' ? 'نقاط الإجابة الصحيحة لكل مسابقة' : 'Points Per Correct Answer'}
-                    </h3>
+                    <div className="space-y-0.5">
+                      <h3 className="text-sm font-bold text-stone-900 dark:text-white">
+                        {lang === 'ar' ? 'نقاط الإجابة الصحيحة لكل مسابقة' : 'Points Per Correct Answer'}
+                      </h3>
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                        {lang === 'ar'
+                          ? 'الافتراضي: نقطة واحدة لكل سؤال (أي ١٠ نقاط للمسابقة المكونة من ١٠ أسئلة).'
+                          : 'Default: 1 point per question (10 points for a 10-question competition).'}
+                      </p>
+                    </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="space-y-1">
                         <label className="block text-xs font-bold text-stone-600 dark:text-stone-300">
@@ -1299,7 +1306,7 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
                           value={effectiveQuizPoints.gospelQuizPoints}
                           onChange={(e) =>
                             updateQuizPoints({
-                              gospelQuizPoints: Math.max(1, Math.min(200, Number(e.target.value) || 10)),
+                              gospelQuizPoints: Math.max(1, Math.min(200, Number(e.target.value) || 1)),
                             })
                           }
                           className="w-full min-h-[36px] px-3 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-sm font-bold text-stone-900 dark:text-white tabular-nums"
@@ -1316,7 +1323,7 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
                           value={effectiveQuizPoints.hardQuizPoints}
                           onChange={(e) =>
                             updateQuizPoints({
-                              hardQuizPoints: Math.max(1, Math.min(200, Number(e.target.value) || 15)),
+                              hardQuizPoints: Math.max(1, Math.min(200, Number(e.target.value) || 1)),
                             })
                           }
                           className="w-full min-h-[36px] px-3 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-sm font-bold text-stone-900 dark:text-white tabular-nums"
@@ -1333,7 +1340,7 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
                           value={effectiveQuizPoints.competitionQuizPoints}
                           onChange={(e) =>
                             updateQuizPoints({
-                              competitionQuizPoints: Math.max(1, Math.min(200, Number(e.target.value) || 10)),
+                              competitionQuizPoints: Math.max(1, Math.min(200, Number(e.target.value) || 1)),
                             })
                           }
                           className="w-full min-h-[36px] px-3 app-control border border-stone-300 dark:border-white/15 bg-white dark:bg-black/30 text-sm font-bold text-stone-900 dark:text-white tabular-nums"

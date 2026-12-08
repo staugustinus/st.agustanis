@@ -22,8 +22,8 @@ export interface ExtraQuizDefinition {
   questions: ExtraQuizQuestion[];
 }
 
-export const POINTS_PER_MEDIUM_QUIZ_CORRECT = 12;
-export const POINTS_PER_HARD_QUIZ_CORRECT = 15;
+export const POINTS_PER_MEDIUM_QUIZ_CORRECT = 1;
+export const POINTS_PER_HARD_QUIZ_CORRECT = 1;
 
 export const EXTRA_COMPETITIONS: ExtraQuizDefinition[] = [
   // ==================== ٣ مسابقات معلومات عامة (صعب جداً جداً) ====================

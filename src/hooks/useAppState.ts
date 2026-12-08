@@ -36,6 +36,7 @@ import {
   promoteParticipantRoleInCloud,
   publishAppConfigToCloud,
   publishServantContentToCloud,
+  reconcileParticipantPointsInCloud,
   signInDeveloperWithGoogle,
   signOutDeveloperGoogle,
   subscribeAdminAuth,
@@ -81,8 +82,10 @@ function mergeConfig(
       pin2027Migrated: true,
       journeyMigrated: true,
       startNov25Migrated: true,
+      onePointPerQuizMigrated: true,
     };
   }
+  const needsOnePointQuizMigration = !incoming.onePointPerQuizMigrated;
   const rawPin = incoming.adminPin ? normalizeDigits(incoming.adminPin).replace(/\s+/g, '') : '';
   const needs2027Upgrade = !incoming.pin2027Migrated && (!rawPin || rawPin === '1234');
   const needsNov25Start =
@@ -147,10 +150,13 @@ function mergeConfig(
             descriptionEn: '',
             rewardAr: '',
             rewardEn: '',
-            pointsPerQuestion: 10,
+            pointsPerQuestion: 1,
             questions: [],
           }),
           ...incoming.competition,
+          pointsPerQuestion: needsOnePointQuizMigration
+            ? 1
+            : incoming.competition.pointsPerQuestion,
           questions: Array.isArray(incoming.competition.questions)
             ? incoming.competition.questions
             : base.competition?.questions || [],
@@ -167,20 +173,26 @@ function mergeConfig(
         Boolean(incoming.medGkMigrated || base.medGkMigrated) ||
         (typeof window !== 'undefined' &&
           localStorage.getItem('yalla_servant_deleted_med_gk') === '1');
-      if (!servantDeletedMed && !resolved.some((q) => q.id.startsWith('gk_med_'))) {
-        const defaultMed = getEffectiveExtraQuizzes().filter((q) =>
-          q.id.startsWith('gk_med_')
-        );
-        return [...resolved, ...defaultMed];
-      }
-      return resolved;
+      const withMed =
+        !servantDeletedMed && !resolved.some((q) => q.id.startsWith('gk_med_'))
+          ? [
+              ...resolved,
+              ...getEffectiveExtraQuizzes().filter((q) => q.id.startsWith('gk_med_')),
+            ]
+          : resolved;
+      return needsOnePointQuizMigration
+        ? withMed.map((eq) => ({ ...eq, pointsPerQuestion: 1 }))
+        : withMed;
     })(),
     medGkMigrated: Boolean(incoming.medGkMigrated || base.medGkMigrated),
+    onePointPerQuizMigrated: true,
     chapterQuestionOverrides:
       incoming.chapterQuestionOverrides !== undefined
         ? incoming.chapterQuestionOverrides
         : base.chapterQuestionOverrides || {},
-    quizPoints: incoming.quizPoints
+    quizPoints: needsOnePointQuizMigration
+      ? DEFAULT_QUIZ_POINTS
+      : incoming.quizPoints
       ? getEffectiveQuizPoints({ ...base, quizPoints: incoming.quizPoints })
       : base.quizPoints || DEFAULT_QUIZ_POINTS,
   };
@@ -240,11 +252,20 @@ function createInitialState(): AppState {
       const parsed = JSON.parse(saved) as Partial<AppState>;
       let mergedCfg = mergeConfig(DEFAULT_CONFIG, parsed.config);
       mergedCfg = mergeConfig(mergedCfg, importedConfig);
+      const rawUsers = parsed.users || {};
+      const recalculatedUsers: Record<string, UserAccount> = {};
+      for (const [uid, u] of Object.entries(rawUsers)) {
+        const pts = calculateUserPointsBreakdown(u, mergedCfg);
+        recalculatedUsers[uid] = {
+          ...u,
+          points: pts.totalPoints,
+        };
+      }
       return {
         ...defaultState,
         ...parsed,
-        users: parsed.users || {},
-        activeUserId: parsed.activeUserId && parsed.users?.[parsed.activeUserId] ? parsed.activeUserId : null,
+        users: recalculatedUsers,
+        activeUserId: parsed.activeUserId && recalculatedUsers[parsed.activeUserId] ? parsed.activeUserId : null,
         config: mergedCfg,
       };
     }
@@ -359,12 +380,21 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
           adminPin: prev.config.adminPin,
           adminPinEnabled: prev.config.adminPinEnabled,
         });
+        const nextCfg = {
+          ...merged,
+          updatedAt: remoteTs,
+        };
+        const nextUsers: Record<string, UserAccount> = {};
+        for (const [uid, u] of Object.entries(prev.users)) {
+          nextUsers[uid] = {
+            ...u,
+            points: calculateUserPointsBreakdown(u, nextCfg).totalPoints,
+          };
+        }
         return {
           ...prev,
-          config: {
-            ...merged,
-            updatedAt: remoteTs,
-          },
+          users: nextUsers,
+          config: nextCfg,
         };
       });
     });
@@ -387,10 +417,11 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
     }
   }, [isAdminVerified]);
 
-  // Backfill sharded non-PII summary buckets whenever Admin views cloud users
+  // Backfill sharded summary buckets & reconcile old participant points whenever Admin views cloud users
   useEffect(() => {
     if (!isAdminVerified || !monitoringOpen || cloudUsers.length === 0) return;
     void backfillParticipantsSummaryInCloud(cloudUsers, stateRef.current.config);
+    void reconcileParticipantPointsInCloud(cloudUsers, stateRef.current.config);
   }, [isAdminVerified, monitoringOpen, cloudUsers]);
 
   const activeUser: UserAccount | null = useMemo(() => {
@@ -665,17 +696,26 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
         ? effectiveStart
         : activeUser.planStartDate || effectiveStart;
 
-      const enriched: UserAccount = {
+      const enrichedBase: UserAccount = {
         ...activeUser,
         cloudId: docId,
         pinHash,
         planStartDate: nextPlanStartDate,
       };
+      const recalculatedPts = calculateUserPointsBreakdown(
+        enrichedBase,
+        stateRef.current.config
+      ).totalPoints;
+      const enriched: UserAccount = {
+        ...enrichedBase,
+        points: recalculatedPts,
+      };
 
       if (
         !activeUser.cloudId ||
         !activeUser.pinHash ||
-        activeUser.planStartDate !== nextPlanStartDate
+        activeUser.planStartDate !== nextPlanStartDate ||
+        activeUser.points !== recalculatedPts
       ) {
         setState((prev) => {
           if (!prev.users[activeUser.id]) return prev;
@@ -688,6 +728,7 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
                 cloudId: docId,
                 pinHash,
                 planStartDate: nextPlanStartDate,
+                points: recalculatedPts,
               },
             },
           };
@@ -1433,6 +1474,7 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
         extraQuizzes: nextConfig.extraQuizzes || stateRef.current.config.extraQuizzes,
         medGkMigrated:
           nextConfig.medGkMigrated ?? stateRef.current.config.medGkMigrated,
+        onePointPerQuizMigrated: true,
         chapterQuestionOverrides:
           nextConfig.chapterQuestionOverrides ?? stateRef.current.config.chapterQuestionOverrides,
         quizPoints: nextConfig.quizPoints || stateRef.current.config.quizPoints,

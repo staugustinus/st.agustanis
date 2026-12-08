@@ -264,7 +264,7 @@ function sanitizeCompetition(comp?: CompetitionConfig): CompetitionConfig {
     rewardEn: String(comp?.rewardEn || '').slice(0, 200),
     pointsPerQuestion: Math.max(
       1,
-      Math.min(200, Math.floor(Number(comp?.pointsPerQuestion) || 10))
+      Math.min(200, Math.floor(Number(comp?.pointsPerQuestion) || 1))
     ),
     questions: (comp?.questions || []).slice(0, 60).map((q, idx) => ({
       id: String(q.id || `q_${idx + 1}`).slice(0, 64),
@@ -310,7 +310,7 @@ function sanitizeExtraQuizzes(extraQuizzes?: ExtraQuizConfigItem[]): ExtraQuizCo
         ? 'medium'
         : 'very_hard',
     enabled: eq.enabled !== false,
-    pointsPerQuestion: Math.max(1, Math.min(200, Math.floor(Number(eq.pointsPerQuestion) || 15))),
+    pointsPerQuestion: Math.max(1, Math.min(200, Math.floor(Number(eq.pointsPerQuestion) || 1))),
     titleAr: String(eq.titleAr || '').slice(0, 160),
     titleEn: String(eq.titleEn || '').slice(0, 160),
     subtitleAr: String(eq.subtitleAr || '').slice(0, 240),
@@ -494,6 +494,7 @@ export async function publishAppConfigToCloud(
     games: sanitizeGamesConfig(config.games),
     extraQuizzes: sanitizeExtraQuizzes(config.extraQuizzes),
     medGkMigrated: Boolean(config.medGkMigrated),
+    onePointPerQuizMigrated: true,
     chapterQuestionOverrides: sanitizeChapterOverrides(config.chapterQuestionOverrides),
     quizPoints: sanitizeQuizPoints(config.quizPoints),
     updatedAt: now,
@@ -525,6 +526,7 @@ export async function publishServantContentToCloud(
     games: sanitizeGamesConfig(config.games),
     extraQuizzes: sanitizeExtraQuizzes(config.extraQuizzes),
     medGkMigrated: Boolean(config.medGkMigrated),
+    onePointPerQuizMigrated: true,
     chapterQuestionOverrides: sanitizeChapterOverrides(config.chapterQuestionOverrides),
     quizPoints: sanitizeQuizPoints(config.quizPoints),
     lentStartDate: (config.lentStartDate || getTodayDateString()).slice(0, 20),
@@ -806,8 +808,14 @@ export async function backfillParticipantsSummaryInCloud(
         const prev = existingEntries[docId];
         const prevTs = typeof prev?.updatedAt === 'number' ? prev.updatedAt : 0;
         const curTs = user.updatedAt || 0;
-        if (!prev || curTs > prevTs || prev.role !== (user.role || 'member')) {
-          const entry = buildSummaryEntry(user, docId, config);
+        const entry = buildSummaryEntry(user, docId, config);
+        const prevPts = typeof prev?.points === 'number' ? prev.points : -1;
+        if (
+          !prev ||
+          curTs > prevTs ||
+          prev.role !== (user.role || 'member') ||
+          prevPts !== entry.points
+        ) {
           dotUpdates[`entries.${docId}`] = entry;
           initialEntries[docId] = entry;
           changedCount++;
@@ -832,6 +840,33 @@ export async function backfillParticipantsSummaryInCloud(
       handleFirestoreError(err, OperationType.WRITE, `participants_summary/${shardId}`);
     }
   }
+}
+
+export async function reconcileParticipantPointsInCloud(
+  users: UserAccount[],
+  config: AppConfig
+): Promise<number> {
+  if (!isVerifiedAdminUser(auth.currentUser) || users.length === 0) return 0;
+  let updatedCount = 0;
+  for (const u of users) {
+    const docId = u.cloudId || (await getParticipantDocId(normalizeNameKey(u.fullName)));
+    const pts = calculateUserPointsBreakdown(u, config);
+    if (typeof u.points === 'number' && u.points === pts.totalPoints) {
+      continue;
+    }
+    try {
+      await updateDoc(doc(db, 'participants', docId), {
+        points: pts.totalPoints,
+        gameWins: pts.gameWins,
+        gamePoints: pts.gamePoints,
+        updatedAt: Date.now(),
+      });
+      updatedCount++;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `participants/${docId}`);
+    }
+  }
+  return updatedCount;
 }
 
 export async function createParticipantInCloud(

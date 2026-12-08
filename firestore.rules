@@ -82,7 +82,7 @@ service cloud.firestore {
           'journeyMigrated', 'pin2027Migrated',
           'lentStartDate', 'lentEndDate', 'sequentialLock', 'dailyCalendarLock', 'christmasTheme',
           'copy', 'quotes', 'practices', 'competition',
-          'games', 'extraQuizzes', 'medGkMigrated', 'chapterQuestionOverrides', 'quizPoints',
+          'games', 'extraQuizzes', 'medGkMigrated', 'onePointPerQuizMigrated', 'chapterQuestionOverrides', 'quizPoints',
           'updatedAt', 'updatedBy'
         ])
         && (!('sectionOrder' in data) || (data.sectionOrder is list && data.sectionOrder.size() <= 10))
@@ -94,6 +94,7 @@ service cloud.firestore {
         && (!('games' in data) || isValidGamesConfig(data.games))
         && (!('extraQuizzes' in data) || (data.extraQuizzes is list && data.extraQuizzes.size() <= 30))
         && (!('medGkMigrated' in data) || data.medGkMigrated is bool)
+        && (!('onePointPerQuizMigrated' in data) || data.onePointPerQuizMigrated is bool)
         && (!('chapterQuestionOverrides' in data) || data.chapterQuestionOverrides is map)
         && (!('quizPoints' in data) || isValidQuizPoints(data.quizPoints))
         && (!('fontPreset' in data) || data.fontPreset in ['cairo', 'tajawal', 'almarai', 'amiri', 'rubik'])
