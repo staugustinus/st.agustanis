@@ -102,6 +102,7 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
+      setSelectedQuizId(null);
       try {
         setLastManualRefreshDate(localStorage.getItem(refreshStorageKey) || '');
       } catch {
@@ -558,8 +559,8 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
                         ? `المسابقات مقسّمة على الأصحاحات والأيام، وتضم مسابقات معلومات عامة (متوسط وصعب جداً جداً) ومسابقة الكتاب المقدس (صعب جداً جداً) — كل مسابقة بحد أقصى ${formatNumber(
                             MAX_QUESTIONS_PER_QUIZ,
                             'ar'
-                          )} أسئلة اختيار من متعدد.`
-                        : `Quizzes are divided across chapters & days, plus Medium & Ultra-Hard General Knowledge and Bible Trivia rounds (max ${MAX_QUESTIONS_PER_QUIZ} MCQs each).`}
+                          )} أسئلة اختيار من متعدد، ومتاح حل كل مسابقة مرة واحدة فقط.`
+                        : `Quizzes are divided across chapters & days, plus Medium & Ultra-Hard General Knowledge and Bible Trivia rounds (max ${MAX_QUESTIONS_PER_QUIZ} MCQs each). Each competition can only be solved once.`}
                     </p>
                   </div>
 
@@ -624,19 +625,25 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
                           if (sel === q.correctIndex) correct++;
                         }
                       }
-                      const isFinished = answered === quiz.questions.length;
+                      const isFinished = quiz.questions.length > 0 && answered >= quiz.questions.length;
 
                       return (
                         <button
                           key={quiz.id}
                           type="button"
-                          onClick={() => setSelectedQuizId(quiz.id)}
-                          className={`w-full text-start p-3.5 app-card border bg-white dark:bg-[#23191D] hover:border-[var(--accent)]/60 transition-colors flex items-center justify-between gap-3 cursor-pointer ${
-                            quiz.difficulty === 'very_hard'
-                              ? 'border-amber-500/35'
+                          disabled={isFinished}
+                          onClick={() => {
+                            if (isFinished) return;
+                            setSelectedQuizId(quiz.id);
+                          }}
+                          className={`w-full text-start p-3.5 app-card border transition-colors flex items-center justify-between gap-3 ${
+                            isFinished
+                              ? 'bg-stone-100/80 dark:bg-black/25 border-emerald-500/35 opacity-85 cursor-not-allowed'
+                              : quiz.difficulty === 'very_hard'
+                              ? 'bg-white dark:bg-[#23191D] border-amber-500/35 hover:border-[var(--accent)]/60 cursor-pointer'
                               : quiz.difficulty === 'medium'
-                              ? 'border-sky-500/35'
-                              : 'border-stone-200 dark:border-white/10'
+                              ? 'bg-white dark:bg-[#23191D] border-sky-500/35 hover:border-[var(--accent)]/60 cursor-pointer'
+                              : 'bg-white dark:bg-[#23191D] border-stone-200 dark:border-white/10 hover:border-[var(--accent)]/60 cursor-pointer'
                           }`}
                         >
                           <div className="min-w-0 space-y-1">
@@ -667,25 +674,34 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
                                   ? `أجبت ${formatNumber(answered, 'ar')}/${formatNumber(quiz.questions.length, 'ar')}`
                                   : `Answered ${answered}/${quiz.questions.length}`
                                 : lang === 'ar'
-                                ? 'لم تبدأ بعد'
-                                : 'Not started'}
+                                ? 'متاحة مرة واحدة'
+                                : '1 attempt only'}
                             </p>
                           </div>
 
                           <span
-                            className={`shrink-0 text-xs font-bold ${
+                            className={`shrink-0 text-xs font-bold inline-flex items-center gap-1 ${
                               isFinished
                                 ? 'text-emerald-600 dark:text-emerald-400'
                                 : 'text-[var(--accent)]'
                             }`}
                           >
-                            {isFinished
-                              ? lang === 'ar'
-                                ? 'مكتملة ✓'
-                                : 'Done ✓'
-                              : lang === 'ar'
-                              ? 'ابدأ'
-                              : 'Play'}
+                            {isFinished ? (
+                              <>
+                                <Lock className="w-3.5 h-3.5" />
+                                <span>{lang === 'ar' ? 'تم الحل' : 'Locked'}</span>
+                              </>
+                            ) : answered > 0 ? (
+                              lang === 'ar' ? (
+                                'استكمال'
+                              ) : (
+                                'Resume'
+                              )
+                            ) : lang === 'ar' ? (
+                              'ابدأ'
+                            ) : (
+                              'Play'
+                            )}
                           </span>
                         </button>
                       );
@@ -704,14 +720,67 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
                     <span>{lang === 'ar' ? 'رجوع لكل المسابقات' : 'Back to all quizzes'}</span>
                   </button>
 
-                  <div className="app-card border border-[var(--accent)]/30 bg-white dark:bg-[#23191D] p-4 space-y-1">
+                  <div className="app-card border border-[var(--accent)]/30 bg-white dark:bg-[#23191D] p-4 space-y-1.5">
                     <h3 className="text-sm sm:text-base font-extrabold text-stone-900 dark:text-white">
                       {lang === 'ar' ? activeQuiz.titleAr : activeQuiz.titleEn}
                     </h3>
                     <p className="text-xs text-stone-500 dark:text-stone-400 tabular-nums">
                       {lang === 'ar' ? activeQuiz.subtitleAr : activeQuiz.subtitleEn}
                     </p>
+                    <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1 pt-0.5">
+                      <Lock className="w-3 h-3 shrink-0" />
+                      <span>
+                        {lang === 'ar'
+                          ? 'متاح حل كل مسابقة مرة واحدة فقط — كل إجابة تُحفظ فوراً ولا يمكن تغييرها.'
+                          : 'One attempt only — every selected answer is final and cannot be changed.'}
+                      </span>
+                    </p>
                   </div>
+
+                  {(() => {
+                    let activeAnswered = 0;
+                    let activeCorrect = 0;
+                    let activeEarnedPts = 0;
+                    for (const q of activeQuiz.questions) {
+                      const sel = getAnswerForQuestion(q.source, q.id);
+                      if (typeof sel === 'number') {
+                        activeAnswered++;
+                        if (sel === q.correctIndex) {
+                          activeCorrect++;
+                          activeEarnedPts += q.pointsReward;
+                        }
+                      }
+                    }
+                    const isActiveFinished =
+                      activeQuiz.questions.length > 0 &&
+                      activeAnswered >= activeQuiz.questions.length;
+
+                    if (!isActiveFinished) return null;
+                    return (
+                      <div className="app-card border border-emerald-500/40 bg-emerald-50/80 dark:bg-emerald-950/25 p-4 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-200 font-extrabold text-sm">
+                            <CheckCircle2 className="w-4 h-4 shrink-0" />
+                            <span>
+                              {lang === 'ar'
+                                ? 'تم حل المسابقة وإغلاقها (مرة واحدة فقط)'
+                                : 'Competition completed & locked (1 attempt)'}
+                            </span>
+                          </div>
+                          <span className="text-xs font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                            {formatNumber(activeCorrect, lang)}/{formatNumber(activeQuiz.questions.length, lang)} · +{formatNumber(activeEarnedPts, lang)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedQuizId(null)}
+                          className="w-full min-h-[38px] px-3 app-control bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                        >
+                          {lang === 'ar' ? 'رجوع لقائمة المسابقات' : 'Back to Competitions'}
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                   <div className="space-y-3.5">
                     {activeQuiz.questions.map((q, qIdx) => {

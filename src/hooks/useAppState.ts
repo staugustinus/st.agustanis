@@ -107,6 +107,8 @@ function mergeConfig(
       ? DEFAULT_COMPETITION_START_DATE
       : incoming.lentStartDate || DEFAULT_COMPETITION_START_DATE,
     startNov25Migrated: true,
+    dailyCalendarLock:
+      incoming.dailyCalendarLock !== undefined ? incoming.dailyCalendarLock : true,
     christmasTheme: incoming.christmasTheme !== undefined ? incoming.christmasTheme : true,
     progressStyle: !incoming.journeyMigrated ? 'journey' : incoming.progressStyle || 'journey',
     journeyMigrated: true,
@@ -298,6 +300,25 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
   const [adminUser, setAdminUser] = useState<FirebaseUser | null>(null);
   const [cloudUsers, setCloudUsers] = useState<UserAccount[]>([]);
   const [summaryUsers, setSummaryUsers] = useState<UserAccount[]>([]);
+  const [todayDateStr, setTodayDateStr] = useState<string>(() => getTodayDateString());
+
+  useEffect(() => {
+    const syncToday = () => {
+      const next = getTodayDateString();
+      setTodayDateStr((prev) => (prev === next ? prev : next));
+    };
+    const timer = window.setInterval(syncToday, 60 * 1000);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState !== 'hidden') syncToday();
+    };
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    window.addEventListener('focus', syncToday);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      window.removeEventListener('focus', syncToday);
+    };
+  }, []);
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -1005,16 +1026,33 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
 
   const readingPlan = useMemo(() => buildReadingPlan(totalDays), [totalDays]);
 
+  const dailyCalendarLockEnabled = state.config.dailyCalendarLock !== false;
+  const enforceDayLock = state.config.sequentialLock || dailyCalendarLockEnabled;
+
+  const calendarMaxDay = useMemo(() => {
+    void todayDateStr;
+    return computeSuggestedDay(userStartDate, totalDays);
+  }, [userStartDate, totalDays, todayDateStr]);
+
   const maxUnlockedDay = useMemo(() => {
-    if (!state.config.sequentialLock) return totalDays;
-    return computeMaxUnlockedDay(completedDays, totalDays);
-  }, [completedDays, state.config.sequentialLock, totalDays]);
+    const seqMax = state.config.sequentialLock
+      ? computeMaxUnlockedDay(completedDays, totalDays)
+      : totalDays;
+    const calMax = dailyCalendarLockEnabled ? calendarMaxDay : totalDays;
+    return Math.min(seqMax, calMax);
+  }, [
+    completedDays,
+    state.config.sequentialLock,
+    dailyCalendarLockEnabled,
+    totalDays,
+    calendarMaxDay,
+  ]);
 
   const currentDay = useMemo(() => {
     const raw = activeUser?.currentDay || 1;
     const clampedTotal = Math.min(raw, totalDays);
-    return state.config.sequentialLock ? Math.min(clampedTotal, maxUnlockedDay) : clampedTotal;
-  }, [activeUser?.currentDay, state.config.sequentialLock, maxUnlockedDay, totalDays]);
+    return enforceDayLock ? Math.min(clampedTotal, maxUnlockedDay) : clampedTotal;
+  }, [activeUser?.currentDay, enforceDayLock, maxUnlockedDay, totalDays]);
 
   const updateActiveUser = useCallback(
     (
@@ -1083,13 +1121,13 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
   const setCurrentDay = useCallback(
     (day: number): boolean => {
       const clamped = Math.max(1, Math.min(totalDays, day));
-      if (state.config.sequentialLock && clamped > maxUnlockedDay) {
+      if (enforceDayLock && clamped > maxUnlockedDay) {
         return false;
       }
       updateActiveUser((u) => ({ ...u, currentDay: clamped }), { syncSummary: false });
       return true;
     },
-    [state.config.sequentialLock, maxUnlockedDay, totalDays, updateActiveUser]
+    [enforceDayLock, maxUnlockedDay, totalDays, updateActiveUser]
   );
 
   const markChapterPassed = useCallback(
@@ -1111,16 +1149,23 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
 
   const isChapterUnlocked = useCallback(
     (book: GospelKey, chapter: number): boolean => {
-      if (!state.config.sequentialLock) return true;
       const chDay = getChapterDay(book, chapter, readingPlan);
-      if (chDay > maxUnlockedDay) return false;
+      if (enforceDayLock && chDay > maxUnlockedDay) return false;
+      if (!state.config.sequentialLock) return true;
       const prev = getPreviousChapter(book, chapter);
       if (!prev) return true;
       const prevKey = getChapterKey(prev.book, prev.chapter);
       const prevDay = getChapterDay(prev.book, prev.chapter, readingPlan);
       return Boolean(passedChapters[prevKey] || completedDays.includes(prevDay));
     },
-    [state.config.sequentialLock, readingPlan, maxUnlockedDay, passedChapters, completedDays]
+    [
+      enforceDayLock,
+      state.config.sequentialLock,
+      readingPlan,
+      maxUnlockedDay,
+      passedChapters,
+      completedDays,
+    ]
   );
 
   const toggleDayCompleted = useCallback(
@@ -1142,9 +1187,11 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
           const nextDays = exists
             ? u.completedDays.filter((d) => d !== day)
             : [...u.completedDays, day].sort((a, b) => a - b);
-          const nextMax = state.config.sequentialLock
+          const nextSeqMax = state.config.sequentialLock
             ? computeMaxUnlockedDay(nextDays, totalDays)
             : totalDays;
+          const nextCalMax = dailyCalendarLockEnabled ? calendarMaxDay : totalDays;
+          const nextMax = Math.min(nextSeqMax, nextCalMax);
           return {
             ...u,
             completedDays: nextDays,
@@ -1155,7 +1202,16 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
       );
       return { ok: true };
     },
-    [completedDays, passedChapters, readingPlan, state.config.sequentialLock, totalDays, updateActiveUser]
+    [
+      completedDays,
+      passedChapters,
+      readingPlan,
+      state.config.sequentialLock,
+      dailyCalendarLockEnabled,
+      calendarMaxDay,
+      totalDays,
+      updateActiveUser,
+    ]
   );
 
   const togglePractice = useCallback(
@@ -1275,12 +1331,12 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
 
   const jumpToToday = useCallback(() => {
     const todayDay = computeSuggestedDay(userStartDate, totalDays);
-    const targetDay = state.config.sequentialLock
+    const targetDay = enforceDayLock
       ? Math.min(todayDay, maxUnlockedDay)
       : todayDay;
     updateActiveUser((u) => ({ ...u, currentDay: targetDay }), { syncSummary: false });
-    return { targetDay, wasCapped: state.config.sequentialLock && todayDay > maxUnlockedDay };
-  }, [userStartDate, totalDays, state.config.sequentialLock, maxUnlockedDay, updateActiveUser]);
+    return { targetDay, wasCapped: enforceDayLock && todayDay > maxUnlockedDay };
+  }, [userStartDate, totalDays, enforceDayLock, maxUnlockedDay, updateActiveUser]);
 
   const dismissPwaBanner = useCallback(() => {
     setState((prev) => ({ ...prev, pwaBannerDismissed: true }));
@@ -1400,6 +1456,10 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
         },
         elementColors: nextConfig.elementColors || {},
         christmasTheme: nextConfig.christmasTheme !== false,
+        dailyCalendarLock:
+          nextConfig.dailyCalendarLock !== undefined
+            ? nextConfig.dailyCalendarLock
+            : stateRef.current.config.dailyCalendarLock,
         updatedAt: now,
       };
       setState((prev) => ({
@@ -1596,6 +1656,8 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
     checkedPractices,
     readerFontSize,
     maxUnlockedDay,
+    calendarMaxDay,
+    dailyCalendarLock: dailyCalendarLockEnabled,
     stats,
     registerUser,
     loginUser,

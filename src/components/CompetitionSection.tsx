@@ -1,5 +1,5 @@
 import React from 'react';
-import { Award, CheckCircle2, HelpCircle, Trophy, XCircle } from 'lucide-react';
+import { Award, CheckCircle2, HelpCircle, Lock, Trophy, XCircle } from 'lucide-react';
 import { formatNumber } from '../data/readingPlan';
 import type { CompetitionConfig, Language } from '../types';
 
@@ -109,6 +109,32 @@ export const CompetitionSection: React.FC<CompetitionSectionProps> = ({
         </div>
       ) : (
         <div className="space-y-4">
+          {answeredCount >= questions.length ? (
+            <div className="p-3.5 app-control border border-emerald-500/40 bg-emerald-50/80 dark:bg-emerald-950/25 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+              <span className="font-bold text-emerald-800 dark:text-emerald-200 flex items-center gap-1.5">
+                <Lock className="w-4 h-4 shrink-0" />
+                <span>
+                  {lang === 'ar'
+                    ? 'تم حل المسابقة وإغلاقها (متاح حلها مرة واحدة فقط).'
+                    : 'Competition completed & locked (one attempt only).'}
+                </span>
+              </span>
+              <span className="font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                {lang === 'ar'
+                  ? `النتيجة النهائية: ${formatNumber(correctCount, 'ar')} / ${formatNumber(questions.length, 'ar')}`
+                  : `Final Score: ${correctCount} / ${questions.length}`}
+              </span>
+            </div>
+          ) : (
+            <div className="px-3 py-2 app-control border border-amber-500/30 bg-amber-50/70 dark:bg-amber-950/20 text-xs font-semibold text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {lang === 'ar'
+                  ? 'متاح حل المسابقة مرة واحدة فقط — كل إجابة تختارها تُحفظ فوراً ولا يمكن تعديلها.'
+                  : 'One attempt only — each selected answer is final and cannot be changed.'}
+              </span>
+            </div>
+          )}
           {questions.map((q, qIdx) => {
             const qText =
               (lang === 'ar' ? q.questionAr : q.questionEn) || q.questionAr || q.questionEn;

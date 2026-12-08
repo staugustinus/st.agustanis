@@ -19,6 +19,7 @@ import {
   formatReadingRange,
   getChapterDay,
   getChapterKey,
+  getDayDateString,
   getDayPlan,
   getNextChapter,
   GOSPEL_ORDER,
@@ -36,7 +37,10 @@ interface GospelReaderProps {
   currentDay: number;
   readingPlan: DayPlan[];
   maxUnlockedDay: number;
+  calendarMaxDay: number;
   sequentialLock: boolean;
+  dailyCalendarLock: boolean;
+  planStartDate: string;
   isDayCompleted: boolean;
   passedChapters: Record<string, boolean>;
   chapterQuestionOverrides?: Record<string, ChapterQuestionOverride>;
@@ -63,7 +67,10 @@ export const GospelReader: React.FC<GospelReaderProps> = ({
   currentDay,
   readingPlan,
   maxUnlockedDay,
+  calendarMaxDay,
   sequentialLock,
+  dailyCalendarLock,
+  planStartDate,
   isDayCompleted,
   passedChapters,
   chapterQuestionOverrides,
@@ -82,6 +89,7 @@ export const GospelReader: React.FC<GospelReaderProps> = ({
   onShareText,
   onReadingStateChange,
 }) => {
+  const enforceDayLock = sequentialLock || dailyCalendarLock;
   const [datasets, setDatasets] = useState<{ ar?: GospelsDataset; en?: GospelsDataset }>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -128,19 +136,19 @@ export const GospelReader: React.FC<GospelReaderProps> = ({
     setSelectedVerseKey(null);
   }, [currentDay, activeTab, selectedChapter]);
 
-  // If sequential lock tightens (e.g. unmarking an earlier day), ensure no locked chapter stays open
+  // If day/sequential lock tightens (e.g. unmarking an earlier day), ensure no locked chapter stays open
   useEffect(() => {
-    if (sequentialLock && activeTab !== 'today') {
+    if (enforceDayLock && activeTab !== 'today') {
       if (!isChapterUnlocked(activeTab, selectedChapter)) {
         setActiveTab('today');
       }
     }
-  }, [sequentialLock, activeTab, selectedChapter, isChapterUnlocked]);
+  }, [enforceDayLock, activeTab, selectedChapter, isChapterUnlocked]);
 
   // When clicking a gospel tab, default to first unlocked chapter or today's chapter in that gospel
   const handleTabChange = (tab: ReaderTab) => {
     if (tab !== 'today') {
-      if (sequentialLock && !isChapterUnlocked(tab, 1)) {
+      if (enforceDayLock && !isChapterUnlocked(tab, 1)) {
         const firstChapterDay = getChapterDay(tab, 1, readingPlan);
         if (firstChapterDay > maxUnlockedDay) {
           onLockedDayAttempt(firstChapterDay);
@@ -348,8 +356,7 @@ export const GospelReader: React.FC<GospelReaderProps> = ({
           </button>
 
           {GOSPEL_ORDER.map((g) => {
-            const bookFirstDay = getChapterDay(g.key, 1, readingPlan);
-            const isBookLocked = sequentialLock && !isChapterUnlocked(g.key, 1);
+            const isBookLocked = enforceDayLock && !isChapterUnlocked(g.key, 1);
             return (
               <button
                 key={g.key}
@@ -470,6 +477,9 @@ export const GospelReader: React.FC<GospelReaderProps> = ({
               const NextArrow = lang === 'ar' ? ArrowLeft : ArrowRight;
 
               if (!chUnlocked) {
+                const lockedChDay = getChapterDay(chBlock.bookKey, chBlock.chapter, readingPlan);
+                const isFutureCalendarDay = dailyCalendarLock && lockedChDay > calendarMaxDay;
+                const lockedDateLabel = getDayDateString(planStartDate, lockedChDay, lang);
                 return (
                   <article
                     key={chKey}
@@ -485,7 +495,11 @@ export const GospelReader: React.FC<GospelReaderProps> = ({
                         : `Chapter ${chBlock.chapter}`}
                     </h3>
                     <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 max-w-md mx-auto">
-                      {lang === 'ar'
+                      {isFutureCalendarDay
+                        ? lang === 'ar'
+                          ? `هذا الأصحاح ضمن قراءة اليوم ${formatNumber(lockedChDay, 'ar')} ويُفتح تلقائياً في موعده (${lockedDateLabel}).`
+                          : `This chapter belongs to Day ${lockedChDay} and unlocks automatically on its scheduled date (${lockedDateLabel}).`
+                        : lang === 'ar'
                         ? 'هذا الأصحاح مقفول حالياً. أجب عن سؤال الأصحاح السابق إجابة صحيحة ليُفتح تلقائياً.'
                         : 'This chapter is locked. Answer the previous chapter’s question correctly to unlock it.'}
                     </p>
@@ -785,6 +799,10 @@ export const GospelReader: React.FC<GospelReaderProps> = ({
                         'ar'
                       )}) لتتمّ اليوم وتفتح اليوم التالي`
                     : `Answer today's chapter questions (${passedInDayCount} of ${totalInDayCount}) to finish and unlock the next day`
+                  : isDayCompleted && dailyCalendarLock && currentDay < readingPlan.length && currentDay + 1 > calendarMaxDay
+                  ? lang === 'ar'
+                    ? `أحسنت! قراءة اليوم التالي (${getDayDateString(planStartDate, currentDay + 1, 'ar')}) ستُفتح تلقائياً عندما يحين موعدها.`
+                    : `Well done! Tomorrow's reading (${getDayDateString(planStartDate, currentDay + 1, 'en')}) unlocks automatically on its date.`
                   : lang === 'ar'
                   ? 'يتم حفظ تقدمك تلقائياً على جهازك'
                   : 'Your progress is saved automatically on this device'}

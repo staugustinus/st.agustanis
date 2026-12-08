@@ -21,7 +21,7 @@ import { ReadingBuddy } from './components/ReadingBuddy';
 import { ServantPanel } from './components/ServantPanel';
 import { SideMenuDrawer, type SideMenuTab } from './components/SideMenuDrawer';
 import { DEFAULT_LAYOUT_SETTINGS, DEFAULT_SECTION_ORDER } from './data/defaultConfig';
-import { formatNumber, getChapterKey, getDayPlan, getQuoteDayForPlanDay } from './data/readingPlan';
+import { formatNumber, getChapterKey, getDayDateString, getDayPlan, getQuoteDayForPlanDay } from './data/readingPlan';
 import { useAppState } from './hooks/useAppState';
 import { useCalmMusic } from './hooks/useCalmMusic';
 import type { PageSectionId } from './types';
@@ -49,6 +49,8 @@ export default function App() {
     checkedPractices,
     readerFontSize,
     maxUnlockedDay,
+    calendarMaxDay,
+    dailyCalendarLock,
     stats,
     registerUser,
     loginUser,
@@ -114,6 +116,15 @@ export default function App() {
   };
 
   const handleLockedDayAttempt = (targetDay: number) => {
+    if (dailyCalendarLock && targetDay > calendarMaxDay) {
+      const targetDateLabel = getDayDateString(userStartDate, targetDay, state.lang);
+      showToast(
+        state.lang === 'ar'
+          ? `قراءة اليوم ${formatNumber(targetDay, 'ar')} تفتح في موعدها (${targetDateLabel}) — لا يمكن فتح قراءة يوم لم يأتِ بعد`
+          : `Day ${targetDay} reading unlocks on ${targetDateLabel} — future days cannot be opened early`
+      );
+      return;
+    }
     const requiredDay = maxUnlockedDay;
     showToast(
       state.lang === 'ar'
@@ -316,7 +327,9 @@ export default function App() {
           lentEndDate={lentEndDate}
           stats={stats}
           maxUnlockedDay={maxUnlockedDay}
+          calendarMaxDay={calendarMaxDay}
           sequentialLock={state.config.sequentialLock}
+          dailyCalendarLock={dailyCalendarLock}
           cardsArrangement={layout.cardsArrangement}
           copy={{
             progressTitle: copy.progressTitle,
@@ -348,7 +361,10 @@ export default function App() {
           currentDay={currentDay}
           readingPlan={readingPlan}
           maxUnlockedDay={maxUnlockedDay}
+          calendarMaxDay={calendarMaxDay}
           sequentialLock={state.config.sequentialLock}
+          dailyCalendarLock={dailyCalendarLock}
+          planStartDate={userStartDate}
           isDayCompleted={isDayCompleted}
           passedChapters={passedChapters}
           chapterQuestionOverrides={state.config.chapterQuestionOverrides}

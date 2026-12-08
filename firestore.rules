@@ -80,7 +80,7 @@ service cloud.firestore {
           'radiusPreset', 'cardStyle', 'heroIcon', 'heroIconSize',
           'progressStyle', 'sectionOrder', 'layoutSettings', 'elementColors',
           'journeyMigrated', 'pin2027Migrated',
-          'lentStartDate', 'lentEndDate', 'sequentialLock', 'christmasTheme',
+          'lentStartDate', 'lentEndDate', 'sequentialLock', 'dailyCalendarLock', 'christmasTheme',
           'copy', 'quotes', 'practices', 'competition',
           'games', 'extraQuizzes', 'medGkMigrated', 'chapterQuestionOverrides', 'quizPoints',
           'updatedAt', 'updatedBy'
@@ -89,6 +89,7 @@ service cloud.firestore {
         && (!('layoutSettings' in data) || data.layoutSettings is map)
         && (!('elementColors' in data) || data.elementColors is map)
         && (!('christmasTheme' in data) || data.christmasTheme is bool)
+        && (!('dailyCalendarLock' in data) || data.dailyCalendarLock is bool)
         && (!('competition' in data) || isValidCompetition(data.competition))
         && (!('games' in data) || isValidGamesConfig(data.games))
         && (!('extraQuizzes' in data) || (data.extraQuizzes is list && data.extraQuizzes.size() <= 30))

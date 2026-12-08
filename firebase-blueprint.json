@@ -83,6 +83,10 @@
         "sequentialLock": {
           "type": "boolean"
         },
+        "dailyCalendarLock": {
+          "type": "boolean",
+          "description": "Locks future plan days until their calendar date arrives so users progress day by day."
+        },
         "christmasTheme": {
           "type": "boolean",
           "description": "Enables falling snow, Christmas pine trees, garlands, and red-green-gold festive styling."

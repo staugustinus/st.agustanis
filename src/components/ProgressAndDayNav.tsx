@@ -27,7 +27,9 @@ interface ProgressAndDayNavProps {
     streak: number;
   };
   maxUnlockedDay: number;
+  calendarMaxDay: number;
   sequentialLock: boolean;
+  dailyCalendarLock: boolean;
   cardsArrangement?: CardsArrangement;
   copy: {
     progressTitle: string;
@@ -50,7 +52,9 @@ export const ProgressAndDayNav: React.FC<ProgressAndDayNavProps> = ({
   lentEndDate,
   stats,
   maxUnlockedDay,
+  calendarMaxDay,
   sequentialLock,
+  dailyCalendarLock,
   cardsArrangement = 'two-column',
   copy,
   onSelectDay,
@@ -59,7 +63,9 @@ export const ProgressAndDayNav: React.FC<ProgressAndDayNavProps> = ({
 }) => {
   const [showDayPicker, setShowDayPicker] = useState(false);
   const completedSet = new Set(completedDays);
-  const isNextLocked = sequentialLock && currentDay >= maxUnlockedDay && currentDay < totalDays;
+  const enforceDayLock = sequentialLock || dailyCalendarLock;
+  const isNextLocked = enforceDayLock && currentDay >= maxUnlockedDay && currentDay < totalDays;
+  const isNextFutureDate = dailyCalendarLock && currentDay + 1 > calendarMaxDay;
   const dayPlan = getDayPlan(currentDay, readingPlan);
   const dateLabel = getDayDateString(planStartDate, currentDay, lang);
   const readingSummary = formatReadingRange(dayPlan.readings, lang);
@@ -229,7 +235,11 @@ export const ProgressAndDayNav: React.FC<ProgressAndDayNavProps> = ({
             disabled={currentDay >= totalDays}
             aria-label={
               isNextLocked
-                ? lang === 'ar'
+                ? isNextFutureDate
+                  ? lang === 'ar'
+                    ? 'قراءة اليوم التالي تفتح في موعدها غداً'
+                    : 'Next day unlocks on its scheduled date'
+                  : lang === 'ar'
                   ? 'اليوم التالي مقفول حتى إتمام اليوم الحالي'
                   : 'Next day locked until current day is completed'
                 : lang === 'ar'
@@ -238,7 +248,11 @@ export const ProgressAndDayNav: React.FC<ProgressAndDayNavProps> = ({
             }
             title={
               isNextLocked
-                ? lang === 'ar'
+                ? isNextFutureDate
+                  ? lang === 'ar'
+                    ? `يُفتح في موعده (${getDayDateString(planStartDate, currentDay + 1, 'ar')})`
+                    : `Unlocks on ${getDayDateString(planStartDate, currentDay + 1, 'en')}`
+                  : lang === 'ar'
                   ? `أنهِ اليوم ${formatNumber(currentDay, 'ar')} أولاً`
                   : `Finish Day ${currentDay} first`
                 : undefined
@@ -278,11 +292,13 @@ export const ProgressAndDayNav: React.FC<ProgressAndDayNavProps> = ({
               {Array.from({ length: totalDays }, (_, idx) => idx + 1).map((d) => {
                 const isActive = d === currentDay;
                 const isDone = completedSet.has(d);
-                const isLocked = sequentialLock && d > maxUnlockedDay;
+                const isLocked = enforceDayLock && d > maxUnlockedDay;
+                const dDate = getDayDateString(planStartDate, d, lang);
                 return (
                   <button
                     key={d}
                     type="button"
+                    title={dDate}
                     onClick={() => {
                       if (isLocked) {
                         onLockedDayAttempt(d);

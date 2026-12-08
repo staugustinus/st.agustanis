@@ -54,6 +54,7 @@ import type {
   UserAccount,
 } from '../types';
 import {
+  calculateUserPointsBreakdown,
   getEffectiveExtraQuizzes,
   getEffectiveGamesConfig,
   getEffectiveQuizPoints,
@@ -192,7 +193,10 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
   const [selectedDay, setSelectedDay] = useState(1);
   const [selectedWeek, setSelectedWeek] = useState(1);
   const [userSearch, setUserSearch] = useState('');
-  const [userSort, setUserSort] = useState<'progress' | 'recent' | 'name'>('progress');
+  const [userSort, setUserSort] = useState<
+    'points' | 'reading' | 'competitions' | 'games' | 'progress' | 'recent' | 'name'
+  >('progress');
+  const [showPointsSources, setShowPointsSources] = useState(true);
   const [expandedUserIds, setExpandedUserIds] = useState<Record<string, boolean>>({});
   const [visibleUsersCount, setVisibleUsersCount] = useState(50);
   const [refreshingUsers, setRefreshingUsers] = useState(false);
@@ -504,6 +508,8 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
       }
     }
 
+    const pointsBreakdown = calculateUserPointsBreakdown(u, draft);
+
     return {
       user: u,
       startDate,
@@ -517,6 +523,7 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
       compCorrect,
       gospelBreakdown,
       streak,
+      pointsBreakdown,
       arrivedBethlehem: completedSet.size >= userTotalDays || percent >= 100,
     };
   });
@@ -526,6 +533,32 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
       row.user.fullName.toLowerCase().includes(userSearch.trim().toLowerCase())
     )
     .sort((a, b) => {
+      if (userSort === 'points') {
+        return (
+          b.pointsBreakdown.totalPoints - a.pointsBreakdown.totalPoints ||
+          b.percent - a.percent
+        );
+      }
+      if (userSort === 'reading') {
+        return (
+          b.pointsBreakdown.readingWithQuestionsPoints -
+            a.pointsBreakdown.readingWithQuestionsPoints ||
+          b.pointsBreakdown.totalPoints - a.pointsBreakdown.totalPoints
+        );
+      }
+      if (userSort === 'competitions') {
+        return (
+          b.pointsBreakdown.competitionsTotalPoints -
+            a.pointsBreakdown.competitionsTotalPoints ||
+          b.pointsBreakdown.totalPoints - a.pointsBreakdown.totalPoints
+        );
+      }
+      if (userSort === 'games') {
+        return (
+          b.pointsBreakdown.gamePoints - a.pointsBreakdown.gamePoints ||
+          b.pointsBreakdown.totalPoints - a.pointsBreakdown.totalPoints
+        );
+      }
       if (userSort === 'progress') {
         return b.percent - a.percent || b.completedDaysCount - a.completedDaysCount;
       }
@@ -546,6 +579,11 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
       'الاسم الثلاثي',
       'الرتبة',
       'تاريخ التسجيل',
+      'إجمالي النقاط',
+      'نقاط القراءة والأسئلة',
+      'نقاط المسابقات',
+      'نقاط الألعاب',
+      'بونص التسجيل',
       'الأيام المكتملة',
       'إجمالي أيام الخطة',
       'الأصحاحات المقروءة',
@@ -564,6 +602,11 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
         sanitizeCsvCell(r.user.fullName),
         r.user.role === 'servant' ? 'خادم' : 'مشارك',
         r.startDate,
+        r.pointsBreakdown.totalPoints,
+        r.pointsBreakdown.readingWithQuestionsPoints,
+        r.pointsBreakdown.competitionsTotalPoints,
+        r.pointsBreakdown.gamePoints,
+        r.pointsBreakdown.bonusPoints,
         r.completedDaysCount,
         r.userTotalDays,
         r.completedChapters,
@@ -2308,11 +2351,34 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
 
                 <select
                   value={userSort}
-                  onChange={(e) => setUserSort(e.target.value as 'progress' | 'recent' | 'name')}
+                  onChange={(e) =>
+                    setUserSort(
+                      e.target.value as
+                        | 'points'
+                        | 'reading'
+                        | 'competitions'
+                        | 'games'
+                        | 'progress'
+                        | 'recent'
+                        | 'name'
+                    )
+                  }
                   className="min-h-[38px] px-2.5 app-control border border-stone-300 dark:border-white/15 bg-stone-50 dark:bg-black/25 text-xs font-bold text-stone-800 dark:text-stone-200"
                 >
                   <option value="progress">
                     {lang === 'ar' ? 'ترتيب: الأعلى تقدماً' : 'Sort: Top Progress'}
+                  </option>
+                  <option value="points">
+                    {lang === 'ar' ? 'ترتيب: الأعلى نقاطاً' : 'Sort: Total Points'}
+                  </option>
+                  <option value="reading">
+                    {lang === 'ar' ? 'ترتيب: نقاط القراءة والأسئلة' : 'Sort: Reading Points'}
+                  </option>
+                  <option value="competitions">
+                    {lang === 'ar' ? 'ترتيب: نقاط المسابقات' : 'Sort: Competition Points'}
+                  </option>
+                  <option value="games">
+                    {lang === 'ar' ? 'ترتيب: نقاط الألعاب' : 'Sort: Game Points'}
                   </option>
                   <option value="recent">
                     {lang === 'ar' ? 'ترتيب: الأحدث تسجيلاً' : 'Sort: Most Recent'}
@@ -2321,6 +2387,20 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
                     {lang === 'ar' ? 'ترتيب: أبجدياً' : 'Sort: Name'}
                   </option>
                 </select>
+
+                <button
+                  type="button"
+                  onClick={() => setShowPointsSources((s) => !s)}
+                  aria-pressed={showPointsSources}
+                  className={`min-h-[38px] px-3 app-control border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    showPointsSources
+                      ? 'border-amber-500/50 bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                      : 'border-stone-300 dark:border-white/15 bg-stone-50 dark:bg-black/25 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-white/10'
+                  }`}
+                >
+                  <Award className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'مصادر النقاط' : 'Points Sources'}</span>
+                </button>
 
                 {userRows.length > 0 && (
                   <button
@@ -2448,6 +2528,10 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
                                 </button>
                               )
                             )}
+                            <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-200 text-xs font-extrabold">
+                              {formatNumber(row.pointsBreakdown.totalPoints, lang)}{' '}
+                              {lang === 'ar' ? 'نقطة' : 'pts'}
+                            </span>
                             <span className="text-lg font-extrabold text-[var(--accent)]">
                               {formatNumber(row.percent, lang)}%
                             </span>
@@ -2529,6 +2613,105 @@ export const ServantPanel: React.FC<ServantPanelProps> = ({
                             </span>
                           </div>
                         </div>
+
+                        {(showPointsSources || isDetailOpen) && (
+                          <div className="pt-2 border-t border-stone-200/70 dark:border-white/10 space-y-1.5">
+                            <div className="flex items-center justify-between text-[11px] font-bold text-stone-600 dark:text-stone-300">
+                              <span>
+                                {lang === 'ar' ? 'تفصيل مصادر النقاط:' : 'Points breakdown by source:'}
+                              </span>
+                              <span className="text-amber-700 dark:text-amber-300 tabular-nums">
+                                {lang === 'ar'
+                                  ? `الإجمالي: ${formatNumber(row.pointsBreakdown.totalPoints, 'ar')} نقطة`
+                                  : `Total: ${row.pointsBreakdown.totalPoints} pts`}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] tabular-nums">
+                              <div className="p-2 rounded-lg bg-sky-50/90 dark:bg-sky-950/25 border border-sky-200/80 dark:border-sky-800/40">
+                                <div className="flex items-center gap-1 font-bold text-sky-800 dark:text-sky-200">
+                                  <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{lang === 'ar' ? 'القراءة وأسئلتها' : 'Reading & Quizzes'}</span>
+                                </div>
+                                <div className="text-sm font-extrabold text-sky-900 dark:text-sky-100 mt-0.5">
+                                  {formatNumber(row.pointsBreakdown.readingWithQuestionsPoints, lang)}{' '}
+                                  <span className="text-[10px] font-semibold">
+                                    {lang === 'ar' ? 'نقطة' : 'pts'}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-sky-700/90 dark:text-sky-300/80 mt-0.5">
+                                  {lang === 'ar'
+                                    ? `قراءة: ${formatNumber(row.pointsBreakdown.readingPoints, 'ar')} · أسئلة: ${formatNumber(row.pointsBreakdown.chapterQuizPoints, 'ar')}`
+                                    : `Read: ${row.pointsBreakdown.readingPoints} · Q: ${row.pointsBreakdown.chapterQuizPoints}`}
+                                </div>
+                              </div>
+
+                              <div className="p-2 rounded-lg bg-amber-50/90 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-800/40">
+                                <div className="flex items-center gap-1 font-bold text-amber-800 dark:text-amber-200">
+                                  <Trophy className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{lang === 'ar' ? 'المسابقات' : 'Competitions'}</span>
+                                </div>
+                                <div className="text-sm font-extrabold text-amber-900 dark:text-amber-100 mt-0.5">
+                                  {formatNumber(row.pointsBreakdown.competitionsTotalPoints, lang)}{' '}
+                                  <span className="text-[10px] font-semibold">
+                                    {lang === 'ar' ? 'نقطة' : 'pts'}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-amber-700/90 dark:text-amber-300/80 mt-0.5">
+                                  {lang === 'ar'
+                                    ? `${formatNumber(
+                                        row.pointsBreakdown.extraQuizCorrectCount +
+                                          row.pointsBreakdown.competitionCorrectCount,
+                                        'ar'
+                                      )} إجابة صحيحة`
+                                    : `${
+                                        row.pointsBreakdown.extraQuizCorrectCount +
+                                        row.pointsBreakdown.competitionCorrectCount
+                                      } correct`}
+                                </div>
+                              </div>
+
+                              <div className="p-2 rounded-lg bg-emerald-50/90 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-800/40">
+                                <div className="flex items-center gap-1 font-bold text-emerald-800 dark:text-emerald-200">
+                                  <Gamepad2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{lang === 'ar' ? 'الألعاب' : 'Games'}</span>
+                                </div>
+                                <div className="text-sm font-extrabold text-emerald-900 dark:text-emerald-100 mt-0.5">
+                                  {formatNumber(row.pointsBreakdown.gamePoints, lang)}{' '}
+                                  <span className="text-[10px] font-semibold">
+                                    {lang === 'ar' ? 'نقطة' : 'pts'}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-emerald-700/90 dark:text-emerald-300/80 mt-0.5">
+                                  {lang === 'ar'
+                                    ? `${formatNumber(row.pointsBreakdown.gameWins, 'ar')} مرات فوز`
+                                    : `${row.pointsBreakdown.gameWins} wins`}
+                                </div>
+                              </div>
+
+                              <div className="p-2 rounded-lg bg-purple-50/90 dark:bg-purple-950/25 border border-purple-200/80 dark:border-purple-800/40">
+                                <div className="flex items-center gap-1 font-bold text-purple-800 dark:text-purple-200">
+                                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{lang === 'ar' ? 'بونص التسجيل' : 'Welcome Bonus'}</span>
+                                </div>
+                                <div className="text-sm font-extrabold text-purple-900 dark:text-purple-100 mt-0.5">
+                                  {formatNumber(row.pointsBreakdown.bonusPoints, lang)}{' '}
+                                  <span className="text-[10px] font-semibold">
+                                    {lang === 'ar' ? 'نقطة' : 'pts'}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-purple-700/90 dark:text-purple-300/80 mt-0.5">
+                                  {row.pointsBreakdown.bonusPoints > 0
+                                    ? lang === 'ar'
+                                      ? 'مكافأة أول تسجيل'
+                                      : 'First sign-up'
+                                    : lang === 'ar'
+                                    ? 'غير مُحتسب'
+                                    : 'Not granted'}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )}
 
                         {isDetailOpen && (
                           <div className="pt-2.5 mt-1 border-t border-stone-200/80 dark:border-white/10 space-y-3 text-xs">

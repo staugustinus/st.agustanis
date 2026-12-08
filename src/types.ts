@@ -207,6 +207,7 @@ export interface AppConfig {
   lentEndDate: string; // YYYY-MM-DD (default 2027-01-06)
   startNov25Migrated?: boolean;
   sequentialLock: boolean;
+  dailyCalendarLock?: boolean;
   christmasTheme?: boolean;
   adminPinEnabled: boolean;
   adminPin: string;

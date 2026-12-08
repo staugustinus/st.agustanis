@@ -141,6 +141,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   lentStartDate: '2026-11-25',
   lentEndDate: '2027-01-06',
   sequentialLock: true,
+  dailyCalendarLock: true,
   christmasTheme: true,
   adminPinEnabled: true,
   adminPin: '2027',

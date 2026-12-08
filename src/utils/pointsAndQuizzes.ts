@@ -126,10 +126,16 @@ export function getGamePlaysToday(
 export interface PointsBreakdown {
   completedChapters: number;
   readingPoints: number;
+  chapterQuizCorrectCount: number;
+  chapterQuizPoints: number;
+  readingWithQuestionsPoints: number;
+  extraQuizCorrectCount: number;
+  extraQuizPoints: number;
   quizCorrectCount: number;
   quizPoints: number;
   competitionCorrectCount: number;
   competitionPoints: number;
+  competitionsTotalPoints: number;
   gameWins: number;
   gamePoints: number;
   bonusPoints: number;
@@ -176,33 +182,38 @@ export function calculateUserPointsBreakdown(
     }
   }
 
-  let quizCorrectCount = 0;
-  let quizPoints = 0;
+  let chapterQuizCorrectCount = 0;
+  let chapterQuizPoints = 0;
+  let extraQuizCorrectCount = 0;
+  let extraQuizPoints = 0;
   for (const [key, selectedIdx] of Object.entries(user.quizAnswers || {})) {
     if (typeof selectedIdx !== 'number') continue;
     const override = config?.chapterQuestionOverrides?.[key];
     const chapterQ = override || CHAPTER_QUESTIONS[key];
     if (chapterQ && !override?.disabled && selectedIdx === chapterQ.correctIndex) {
-      quizCorrectCount++;
-      quizPoints += qPtsCfg.gospelQuizPoints;
+      chapterQuizCorrectCount++;
+      chapterQuizPoints += qPtsCfg.gospelQuizPoints;
       continue;
     }
     const extraCustomQ = extraLookup.get(key);
     if (extraCustomQ) {
       if (selectedIdx === extraCustomQ.correctIndex) {
-        quizCorrectCount++;
-        quizPoints += extraCustomQ.pts;
+        extraQuizCorrectCount++;
+        extraQuizPoints += extraCustomQ.pts;
       }
       continue;
     }
     const extraQ = EXTRA_QUESTION_MAP[key];
     if (extraQ && selectedIdx === extraQ.correctIndex) {
-      quizCorrectCount++;
-      quizPoints += key.startsWith('gk_m')
+      extraQuizCorrectCount++;
+      extraQuizPoints += key.startsWith('gk_m')
         ? POINTS_PER_MEDIUM_QUIZ_CORRECT
         : qPtsCfg.hardQuizPoints;
     }
   }
+
+  const quizCorrectCount = chapterQuizCorrectCount + extraQuizCorrectCount;
+  const quizPoints = chapterQuizPoints + extraQuizPoints;
 
   let competitionCorrectCount = 0;
   for (const q of config?.competition?.questions || []) {
@@ -212,6 +223,8 @@ export function calculateUserPointsBreakdown(
     }
   }
   const competitionPoints = competitionCorrectCount * qPtsCfg.competitionQuizPoints;
+  const readingWithQuestionsPoints = readingPoints + chapterQuizPoints;
+  const competitionsTotalPoints = extraQuizPoints + competitionPoints;
 
   const gameWins = Math.max(0, Math.min(5000, Math.floor(Number(user.gameWins) || 0)));
   const rawGamePts =
@@ -232,10 +245,16 @@ export function calculateUserPointsBreakdown(
   return {
     completedChapters,
     readingPoints,
+    chapterQuizCorrectCount,
+    chapterQuizPoints,
+    readingWithQuestionsPoints,
+    extraQuizCorrectCount,
+    extraQuizPoints,
     quizCorrectCount,
     quizPoints,
     competitionCorrectCount,
     competitionPoints,
+    competitionsTotalPoints,
     gameWins,
     gamePoints,
     bonusPoints,
