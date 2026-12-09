@@ -626,19 +626,26 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
                         }
                       }
                       const isFinished = quiz.questions.length > 0 && answered >= quiz.questions.length;
+                      const isFutureDateLocked =
+                        config.dailyCalendarLock !== false &&
+                        quiz.id.startsWith('gospel_quiz_') &&
+                        quiz.dayStart > activeUserBreakdown.calendarMaxDay &&
+                        !isFinished;
 
                       return (
                         <button
                           key={quiz.id}
                           type="button"
-                          disabled={isFinished}
+                          disabled={isFinished || isFutureDateLocked}
                           onClick={() => {
-                            if (isFinished) return;
+                            if (isFinished || isFutureDateLocked) return;
                             setSelectedQuizId(quiz.id);
                           }}
                           className={`w-full text-start p-3.5 app-card border transition-colors flex items-center justify-between gap-3 ${
                             isFinished
                               ? 'bg-stone-100/80 dark:bg-black/25 border-emerald-500/35 opacity-85 cursor-not-allowed'
+                              : isFutureDateLocked
+                              ? 'bg-stone-100/70 dark:bg-black/20 border-stone-300/70 dark:border-white/10 opacity-75 cursor-not-allowed'
                               : quiz.difficulty === 'very_hard'
                               ? 'bg-white dark:bg-[#23191D] border-amber-500/35 hover:border-[var(--accent)]/60 cursor-pointer'
                               : quiz.difficulty === 'medium'
@@ -669,6 +676,10 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
                                 ? lang === 'ar'
                                   ? `النتيجة ${formatNumber(correct, 'ar')}/${formatNumber(quiz.questions.length, 'ar')}`
                                   : `Score ${correct}/${quiz.questions.length}`
+                                : isFutureDateLocked
+                                ? lang === 'ar'
+                                  ? `تفتح في اليوم ${formatNumber(quiz.dayStart, 'ar')}`
+                                  : `Unlocks Day ${quiz.dayStart}`
                                 : answered > 0
                                 ? lang === 'ar'
                                   ? `أجبت ${formatNumber(answered, 'ar')}/${formatNumber(quiz.questions.length, 'ar')}`
@@ -683,6 +694,8 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
                             className={`shrink-0 text-xs font-bold inline-flex items-center gap-1 ${
                               isFinished
                                 ? 'text-emerald-600 dark:text-emerald-400'
+                                : isFutureDateLocked
+                                ? 'text-stone-500 dark:text-stone-400'
                                 : 'text-[var(--accent)]'
                             }`}
                           >
@@ -690,6 +703,11 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
                               <>
                                 <Lock className="w-3.5 h-3.5" />
                                 <span>{lang === 'ar' ? 'تم الحل' : 'Locked'}</span>
+                              </>
+                            ) : isFutureDateLocked ? (
+                              <>
+                                <Lock className="w-3.5 h-3.5" />
+                                <span>{lang === 'ar' ? 'لم يحن موعدها' : 'Locked'}</span>
                               </>
                             ) : answered > 0 ? (
                               lang === 'ar' ? (

@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Award,
+  Bell,
   BookOpen,
   Calendar,
   Check,
@@ -59,6 +61,8 @@ import type {
   HeroIconKey,
   HeroIconSize,
   Language,
+  NotificationTargetType,
+  NotificationTone,
   ParticipantRole,
   ProgressStyle,
   RadiusPreset,
@@ -67,9 +71,14 @@ import type {
 } from '../types';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { normalizeDigits } from '../utils/digits';
-import { calculateUserPointsBreakdown } from '../utils/pointsAndQuizzes';
+import {
+  calculateUserPointsBreakdown,
+  getEffectiveCalendarProgress,
+} from '../utils/pointsAndQuizzes';
 import { CustomizationStudio } from './CustomizationStudio';
 import { HeroSymbol } from './HeroSymbol';
+import { NotificationComposer } from './NotificationComposer';
+import { ParticipantFullProgressView } from './ParticipantFullProgressView';
 
 interface AdminPanelProps {
   isOpen: boolean;
@@ -93,6 +102,19 @@ interface AdminPanelProps {
     nextRole: ParticipantRole
   ) => Promise<{ ok: boolean; error?: string }>;
   onDeleteUser?: (user: UserAccount) => Promise<{ ok: boolean; error?: string }>;
+  onSettleUser?: (user: UserAccount) => Promise<{ ok: boolean; error?: string }>;
+  onSendNotification?: (input: {
+    targetType: NotificationTargetType;
+    targetUser?: UserAccount | null;
+    titleAr: string;
+    titleEn?: string;
+    messageAr: string;
+    messageEn?: string;
+    tone: NotificationTone;
+  }) => Promise<{ ok: boolean; syncedToCloud: boolean; error?: string }>;
+  onDeleteNotification?: (
+    notificationId: string
+  ) => Promise<{ ok: boolean; syncedToCloud: boolean; error?: string }>;
   onClose: () => void;
   onSaveConfig: (
     nextConfig: AppConfig
@@ -102,7 +124,7 @@ interface AdminPanelProps {
   onNotify: (msg: string) => void;
 }
 
-type AdminTab = 'identity' | 'users' | 'texts' | 'theme' | 'content' | 'export';
+type AdminTab = 'identity' | 'users' | 'notifications' | 'texts' | 'theme' | 'content' | 'export';
 
 const ACCENT_PRESETS = [
   { nameAr: 'أحمر كريسماس', nameEn: 'Christmas Red', hex: '#DC2626' },
@@ -193,6 +215,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onRefreshUsers,
   onPromoteUser,
   onDeleteUser,
+  onSettleUser,
+  onSendNotification,
+  onDeleteNotification,
   onClose,
   onSaveConfig,
   onImportConfig,
@@ -200,6 +225,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onNotify,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('identity');
+  const [notifyTargetKey, setNotifyTargetKey] = useState<string | null>(null);
   const [unlocked, setUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [showPin, setShowPin] = useState(false);
@@ -228,6 +254,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [promotingId, setPromotingId] = useState<string | null>(null);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
+  const [confirmSettleKey, setConfirmSettleKey] = useState<string | null>(null);
+  const [settlingKey, setSettlingKey] = useState<string | null>(null);
+  const [onlyAheadFilter, setOnlyAheadFilter] = useState(false);
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const jsonFileInputRef = useRef<HTMLInputElement>(null);
@@ -310,7 +339,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     if (saving) return;
     setSaving(true);
     try {
-      const res = await onSaveConfig(draft);
+      const res = await onSaveConfig({
+        ...draft,
+        notifications: config.notifications || [],
+      });
       setHasChanges(false);
       if (res.syncedToCloud) {
         onNotify(
@@ -607,6 +639,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const tabs: { key: AdminTab; labelAr: string; labelEn: string; icon: React.ReactNode }[] = [
     { key: 'identity', labelAr: 'الهوية والأمان', labelEn: 'Identity & Lock', icon: <Shield className="w-4 h-4" /> },
     { key: 'users', labelAr: `المسجلون (${formatNumber(users.length, 'ar')})`, labelEn: `Users (${users.length})`, icon: <Users className="w-4 h-4" /> },
+    { key: 'notifications', labelAr: 'التنبيهات', labelEn: 'Notifications', icon: <Bell className="w-4 h-4" /> },
     { key: 'texts', labelAr: 'كل النصوص', labelEn: 'All Texts', icon: <FileText className="w-4 h-4" /> },
     { key: 'theme', labelAr: 'الأشكال والألوان', labelEn: 'Shapes & Theme', icon: <Palette className="w-4 h-4" /> },
     { key: 'content', labelAr: 'الأقوال والتداريب', labelEn: 'Quotes & Tasks', icon: <Sparkles className="w-4 h-4" /> },
@@ -615,23 +648,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   // Compute full progress metrics (days, chapters union, per-Gospel breakdown, quizzes, practices, streak)
   const userRows = users.map((u) => {
-    const startDate = u.planStartDate || draft.lentStartDate || u.createdAt.slice(0, 10);
-    const endDate = draft.lentEndDate || DEFAULT_COMPETITION_END_DATE;
-    const userTotalDays = getDaysBetweenInclusive(startDate, endDate);
-    const userPlan = buildReadingPlan(userTotalDays);
-    const completedSet = new Set(
-      (u.completedDays || []).filter((d) => d >= 1 && d <= userTotalDays)
-    );
-    const completedChapterKeys = new Set<string>();
-    for (const d of completedSet) {
-      for (const ref of getDayPlan(d, userPlan).readings) {
-        completedChapterKeys.add(getChapterKey(ref.book, ref.chapter));
-      }
-    }
-    for (const [k, passed] of Object.entries(u.passedChapters || {})) {
-      if (passed) completedChapterKeys.add(k);
-    }
-    const completedChapters = Math.min(TOTAL_GOSPEL_CHAPTERS, completedChapterKeys.size);
+    const cal = getEffectiveCalendarProgress(u, draft);
+    const startDate = cal.startDate;
+    const userTotalDays = cal.totalDays;
+    const completedSet = new Set(cal.effectiveCompletedDays);
+    const completedChapterKeys = cal.effectiveChapterKeys;
+    const pointsBreakdown = calculateUserPointsBreakdown(u, draft);
+    const completedChapters = pointsBreakdown.completedChapters;
     const percent = Math.round((completedChapters / TOTAL_GOSPEL_CHAPTERS) * 100);
     const passedQuizzesCount = Object.values(u.passedChapters || {}).filter(Boolean).length;
     const practicesDone = Object.values(u.checkedPractices || {}).filter(Boolean).length;
@@ -662,8 +685,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       }
     }
 
-    const pointsBreakdown = calculateUserPointsBreakdown(u, draft);
-
     return {
       user: u,
       startDate,
@@ -681,9 +702,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     };
   });
 
+  const aheadUsersCount = userRows.filter(
+    (r) => r.pointsBreakdown.isAheadOfSchedule
+  ).length;
+
   const filteredUserRows = userRows
-    .filter((row) =>
-      row.user.fullName.toLowerCase().includes(userSearch.trim().toLowerCase())
+    .filter(
+      (row) =>
+        row.user.fullName.toLowerCase().includes(userSearch.trim().toLowerCase()) &&
+        (!onlyAheadFilter || row.pointsBreakdown.isAheadOfSchedule)
     )
     .sort((a, b) => {
       if (userSort === 'points') {
@@ -1379,6 +1406,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       </option>
                     </select>
 
+                    {(aheadUsersCount > 0 || onlyAheadFilter) && (
+                      <button
+                        type="button"
+                        onClick={() => setOnlyAheadFilter((v) => !v)}
+                        aria-pressed={onlyAheadFilter}
+                        className={`min-h-[38px] px-3 app-control border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                          onlyAheadFilter
+                            ? 'border-amber-500 bg-amber-500 text-white'
+                            : 'border-amber-400/60 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40'
+                        }`}
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        <span>
+                          {lang === 'ar'
+                            ? `سابقو التاريخ (${formatNumber(aheadUsersCount, 'ar')})`
+                            : `Ahead of Date (${aheadUsersCount})`}
+                        </span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => setShowPointsSources((s) => !s)}
@@ -1439,6 +1486,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             className={`p-3.5 sm:p-4 app-control border space-y-2.5 ${
                               isActive
                                 ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)]/50'
+                                : row.pointsBreakdown.isAheadOfSchedule
+                                ? 'border-amber-400/70 dark:border-amber-500/40 bg-amber-50/40 dark:bg-amber-950/15'
                                 : 'border-stone-200 dark:border-white/10 bg-stone-50/80 dark:bg-black/20'
                             }`}
                           >
@@ -1464,18 +1513,98 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                       {lang === 'ar' ? 'وصل بيت لحم' : 'Bethlehem'}
                                     </span>
                                   )}
+                                  {row.pointsBreakdown.isAheadOfSchedule && (
+                                    <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[10px] font-bold flex items-center gap-1 tabular-nums">
+                                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                                      <span>
+                                        {lang === 'ar'
+                                          ? row.pointsBreakdown.aheadDaysCount > 0
+                                            ? `سابق التاريخ بـ ${formatNumber(row.pointsBreakdown.aheadDaysCount, 'ar')} يوم · ${formatNumber(row.pointsBreakdown.frozenPoints, 'ar')} ن مجمّدة`
+                                            : `تقدم مستقبلي · ${formatNumber(row.pointsBreakdown.frozenPoints, 'ar')} ن مجمّدة`
+                                          : row.pointsBreakdown.aheadDaysCount > 0
+                                          ? `${row.pointsBreakdown.aheadDaysCount}d ahead · ${row.pointsBreakdown.frozenPoints} pts held`
+                                          : `Future progress · ${row.pointsBreakdown.frozenPoints} pts held`}
+                                      </span>
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
                                   {lang === 'ar'
                                     ? `تاريخ الانضمام: ${formatDateReadable(row.startDate, 'ar')} · الخطة: ${formatNumber(
                                         row.userTotalDays,
                                         'ar'
-                                      )} يوماً · اليوم الحالي: ${formatNumber(row.user.currentDay || 1, 'ar')}`
-                                    : `Joined: ${formatDateReadable(row.startDate, 'en')} · Plan: ${row.userTotalDays}d · Day ${row.user.currentDay || 1}`}
+                                      )} يوماً · اليوم الفعلي: ${formatNumber(row.pointsBreakdown.calendarMaxDay, 'ar')}`
+                                    : `Joined: ${formatDateReadable(row.startDate, 'en')} · Plan: ${row.userTotalDays}d · Today: Day ${row.pointsBreakdown.calendarMaxDay}`}
                                 </div>
                               </div>
 
                               <div className="text-end tabular-nums flex flex-wrap items-center gap-1.5">
+                                {onSendNotification && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setNotifyTargetKey(rowKey);
+                                      setActiveTab('notifications');
+                                    }}
+                                    className="min-h-[30px] px-2.5 py-1 app-control border border-violet-300 dark:border-violet-500/40 bg-violet-50 dark:bg-violet-950/30 hover:bg-violet-100 dark:hover:bg-violet-900/40 text-violet-700 dark:text-violet-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                                  >
+                                    <Bell className="w-3.5 h-3.5" />
+                                    <span>{lang === 'ar' ? 'إرسال تنبيه' : 'Alert'}</span>
+                                  </button>
+                                )}
+                                {onSettleUser && row.pointsBreakdown.isAheadOfSchedule && (
+                                  confirmSettleKey === rowKey ? (
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={settlingKey === rowKey}
+                                        onClick={async () => {
+                                          setSettlingKey(rowKey);
+                                          const res = await onSettleUser(row.user);
+                                          setSettlingKey(null);
+                                          setConfirmSettleKey(null);
+                                          onNotify(
+                                            res.ok
+                                              ? lang === 'ar'
+                                                ? `تمت تسوية تقدم "${row.user.fullName}" ليوم التاريخ الفعلي`
+                                                : `Settled "${row.user.fullName}" to today's calendar day`
+                                              : lang === 'ar'
+                                              ? 'تعذّر تسوية التقدم حالياً'
+                                              : 'Could not settle progress'
+                                          );
+                                        }}
+                                        className="min-h-[30px] px-2.5 py-1 app-control bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                      >
+                                        <RotateCcw className="w-3.5 h-3.5" />
+                                        <span>
+                                          {settlingKey === rowKey
+                                            ? lang === 'ar'
+                                              ? 'جارٍ التسوية...'
+                                              : 'Settling...'
+                                            : lang === 'ar'
+                                            ? 'تأكيد التسوية'
+                                            : 'Confirm'}
+                                        </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmSettleKey(null)}
+                                        className="min-h-[30px] px-2 py-1 app-control border border-stone-200 dark:border-white/15 text-[11px] font-bold text-stone-600 dark:text-stone-300 cursor-pointer"
+                                      >
+                                        {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmSettleKey(rowKey)}
+                                      className="min-h-[30px] px-2.5 py-1 app-control border border-amber-400/70 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-800 dark:text-amber-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                                    >
+                                      <RotateCcw className="w-3.5 h-3.5" />
+                                      <span>{lang === 'ar' ? 'تسوية ليوم التاريخ' : 'Settle to Today'}</span>
+                                    </button>
+                                  )
+                                )}
                                 {onPromoteUser && (!isServant || isAdminVerified) && (
                                   <button
                                     type="button"
@@ -1560,7 +1689,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                   aria-expanded={isDetailOpen}
                                   className="min-h-[30px] px-2 py-1 app-control border border-stone-200 dark:border-white/15 bg-white dark:bg-white/5 hover:bg-stone-100 dark:hover:bg-white/10 text-[11px] font-bold text-stone-700 dark:text-stone-200 flex items-center gap-1 cursor-pointer"
                                 >
-                                  <span>{lang === 'ar' ? 'التفاصيل' : 'Details'}</span>
+                                  <span>{lang === 'ar' ? 'التقرير الكامل' : 'Full Progress'}</span>
                                   <ChevronDown
                                     className={`w-3.5 h-3.5 transition-transform ${
                                       isDetailOpen ? 'rotate-180' : ''
@@ -1725,62 +1854,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
                             {/* Full Breakdown Drawer per User */}
                             {isDetailOpen && (
-                              <div className="pt-2.5 mt-1 border-t border-stone-200/80 dark:border-white/10 space-y-3 text-xs">
-                                {/* Per-Gospel Progress */}
-                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                                  {row.gospelBreakdown.map((g) => {
-                                    const gPct = Math.round((g.done / g.total) * 100);
-                                    return (
-                                      <div
-                                        key={g.key}
-                                        className="p-2 rounded-lg bg-white dark:bg-black/25 border border-stone-200/80 dark:border-white/10 space-y-1"
-                                      >
-                                        <div className="flex items-center justify-between text-[11px] font-bold">
-                                          <span className="text-stone-700 dark:text-stone-200">
-                                            {lang === 'ar' ? g.nameAr : g.nameEn}
-                                          </span>
-                                          <span className="text-[var(--accent)] tabular-nums">
-                                            {formatNumber(g.done, lang)}/{formatNumber(g.total, lang)}
-                                          </span>
-                                        </div>
-                                        <div className="h-1.5 rounded-full bg-stone-200 dark:bg-white/10 overflow-hidden">
-                                          <div
-                                            className="h-full bg-[var(--accent)] rounded-full"
-                                            style={{ width: `${gPct}%` }}
-                                          />
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-
-                                {/* Completed Days Badges & Last Activity */}
-                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
-                                  <div className="flex flex-wrap items-center gap-1">
-                                    <span className="font-semibold">
-                                      {lang === 'ar' ? 'الأيام المكتملة:' : 'Completed days:'}
-                                    </span>
-                                    {row.completedDaysList.length === 0 ? (
-                                      <span>{lang === 'ar' ? 'لا يوجد بعد' : 'None yet'}</span>
-                                    ) : (
-                                      row.completedDaysList.map((d) => (
-                                        <span
-                                          key={d}
-                                          className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold tabular-nums"
-                                        >
-                                          {formatNumber(d, lang)}
-                                        </span>
-                                      ))
-                                    )}
-                                  </div>
-                                  {lastUpdatedLabel && (
-                                    <span className="tabular-nums">
-                                      {lang === 'ar'
-                                        ? `آخر نشاط: ${lastUpdatedLabel}`
-                                        : `Last active: ${lastUpdatedLabel}`}
-                                    </span>
-                                  )}
-                                </div>
+                              <div className="pt-2.5 mt-1 border-t border-stone-200/80 dark:border-white/10">
+                                <ParticipantFullProgressView
+                                  user={row.user}
+                                  config={draft}
+                                  lang={lang}
+                                  startDate={row.startDate}
+                                  userTotalDays={row.userTotalDays}
+                                  lastUpdatedLabel={lastUpdatedLabel}
+                                  onSettleUser={onSettleUser}
+                                  onNotify={onNotify}
+                                />
                               </div>
                             )}
                           </div>
@@ -1809,6 +1893,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </div>
                   )}
                 </div>
+              )}
+
+              {activeTab === 'notifications' && (
+                <NotificationComposer
+                  lang={lang}
+                  users={users}
+                  config={draft}
+                  notifications={config.notifications || []}
+                  preselectedUserId={notifyTargetKey}
+                  onSendNotification={onSendNotification}
+                  onDeleteNotification={onDeleteNotification}
+                  onNotify={onNotify}
+                />
               )}
 
               {activeTab === 'texts' && (

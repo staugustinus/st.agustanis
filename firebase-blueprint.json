@@ -131,6 +131,10 @@
           "type": "object",
           "description": "Configurable points awarded per correct answer across quiz categories."
         },
+        "notifications": {
+          "type": "array",
+          "description": "Broadcast and targeted user notifications authored by Servants or Developers (up to 60 entries)."
+        },
         "updatedAt": {
           "type": "number"
         },

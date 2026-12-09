@@ -185,6 +185,24 @@ export interface QuizPointsConfig {
   competitionQuizPoints: number;
 }
 
+export type NotificationTargetType = 'all' | 'user';
+export type NotificationTone = 'info' | 'warning' | 'celebration';
+
+export interface AppNotification {
+  id: string;
+  targetType: NotificationTargetType;
+  targetUserId?: string;
+  targetUserCloudId?: string;
+  targetUserName?: string;
+  titleAr: string;
+  titleEn?: string;
+  messageAr: string;
+  messageEn?: string;
+  tone: NotificationTone;
+  senderName: string;
+  createdAt: number;
+}
+
 export interface AppConfig {
   logoDataUrl: string | null;
   accentColor: string;
@@ -222,6 +240,7 @@ export interface AppConfig {
   onePointPerQuizMigrated?: boolean;
   chapterQuestionOverrides?: Record<string, ChapterQuestionOverride>;
   quizPoints?: QuizPointsConfig;
+  notifications?: AppNotification[];
 }
 
 export interface UserAccount {

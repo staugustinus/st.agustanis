@@ -13,6 +13,7 @@ import { CompetitionSection } from './components/CompetitionSection';
 import { GospelReader } from './components/GospelReader';
 import { Header } from './components/Header';
 import { HeroSymbol } from './components/HeroSymbol';
+import { NotificationsPanel } from './components/NotificationsPanel';
 import { ProgressAndDayNav } from './components/ProgressAndDayNav';
 import { ProgressHeart } from './components/ProgressHeart';
 import { OfflineIndicator, PWABanner } from './components/PWABanner';
@@ -72,8 +73,11 @@ export default function App() {
     dismissPwaBanner,
     saveConfig,
     saveServantContent,
+    sendAppNotification,
+    deleteAppNotification,
     promoteParticipantRole,
     deleteParticipantAccount,
+    settleParticipantToCalendarDay,
     importConfig,
     resetConfigToDefaults,
     jumpToToday,
@@ -408,20 +412,32 @@ export default function App() {
 
     if (sectionId === 'quotePractices') {
       return (
-        <QuoteAndPractices
-          key="quotePractices"
-          lang={state.lang}
-          currentDay={currentDay}
-          currentWeek={dayPlan.week}
-          cardsArrangement={layout.cardsArrangement}
-          quoteSectionTitle={copy.quoteSectionTitle}
-          practicesSectionTitle={copy.practicesSectionTitle}
-          quote={currentQuote}
-          weekPractices={weekPractices}
-          checkedPractices={checkedPractices}
-          onTogglePractice={togglePractice}
-          onShareText={handleShareText}
-        />
+        <div key="quotePractices" className="space-y-6">
+          {activeUser && (
+            <NotificationsPanel
+              lang={state.lang}
+              activeUser={activeUser}
+              notifications={state.config.notifications || []}
+              frozenPoints={stats.frozenPoints}
+              frozenChaptersCount={stats.frozenChaptersCount}
+              frozenDaysCount={stats.frozenDaysCount}
+              calendarMaxDay={calendarMaxDay}
+            />
+          )}
+          <QuoteAndPractices
+            lang={state.lang}
+            currentDay={currentDay}
+            currentWeek={dayPlan.week}
+            cardsArrangement={layout.cardsArrangement}
+            quoteSectionTitle={copy.quoteSectionTitle}
+            practicesSectionTitle={copy.practicesSectionTitle}
+            quote={currentQuote}
+            weekPractices={weekPractices}
+            checkedPractices={checkedPractices}
+            onTogglePractice={togglePractice}
+            onShareText={handleShareText}
+          />
+        </div>
       );
     }
 
@@ -553,8 +569,11 @@ export default function App() {
         onRefreshUsers={refreshCloudUsers}
         onPromoteUser={promoteParticipantRole}
         onDeleteUser={deleteParticipantAccount}
+        onSettleUser={settleParticipantToCalendarDay}
         onClose={() => setAdminOpen(false)}
         onSaveConfig={saveConfig}
+        onSendNotification={sendAppNotification}
+        onDeleteNotification={deleteAppNotification}
         onImportConfig={importConfig}
         onResetDefaults={resetConfigToDefaults}
         onNotify={showToast}
@@ -571,6 +590,9 @@ export default function App() {
           servantName={activeUser.fullName}
           onRefreshUsers={refreshCloudUsers}
           onDeleteUser={deleteParticipantAccount}
+          onSettleUser={settleParticipantToCalendarDay}
+          onSendNotification={sendAppNotification}
+          onDeleteNotification={deleteAppNotification}
           onClose={() => setServantOpen(false)}
           onSaveServantContent={saveServantContent}
           onNotify={showToast}

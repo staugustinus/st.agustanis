@@ -35,8 +35,10 @@ import {
   lookupParticipantInCloud,
   promoteParticipantRoleInCloud,
   publishAppConfigToCloud,
+  publishNotificationsToCloud,
   publishServantContentToCloud,
   reconcileParticipantPointsInCloud,
+  settleParticipantToCalendarDayInCloud,
   signInDeveloperWithGoogle,
   signOutDeveloperGoogle,
   subscribeAdminAuth,
@@ -47,11 +49,14 @@ import {
 } from '../firebase';
 import type {
   AppConfig,
+  AppNotification,
   AppState,
   ElementColorsConfig,
   GameId,
   GospelKey,
   Language,
+  NotificationTargetType,
+  NotificationTone,
   PageSectionId,
   ParticipantRole,
   ThemeMode,
@@ -60,6 +65,7 @@ import type {
 import { isValidTripleName, normalizeDigits, normalizeNameKey } from '../utils/digits';
 import {
   calculateUserPointsBreakdown,
+  getEffectiveCalendarProgress,
   getEffectiveExtraQuizzes,
   getEffectiveGamesConfig,
   getEffectiveQuizPoints,
@@ -195,6 +201,9 @@ function mergeConfig(
       : incoming.quizPoints
       ? getEffectiveQuizPoints({ ...base, quizPoints: incoming.quizPoints })
       : base.quizPoints || DEFAULT_QUIZ_POINTS,
+    notifications: Array.isArray(incoming.notifications)
+      ? incoming.notifications
+      : base.notifications || [],
   };
 }
 
@@ -432,12 +441,12 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
   const isServant = activeUser?.role === 'servant';
   const canViewAllUsers = isAdminVerified || isServant;
 
-  // Listen to live role updates & account deletion for the currently signed-in participant
+  // Listen to live role updates, account deletion & external settlement for the currently signed-in participant
   useEffect(() => {
     const cloudId = activeUser?.cloudId;
     const userId = activeUser?.id;
     if (!cloudId || !userId) return;
-    return subscribeParticipantSelf(cloudId, ({ role, deleted }) => {
+    return subscribeParticipantSelf(cloudId, ({ role, deleted, remoteProgressPatch }) => {
       setState((prev) => {
         const current = prev.users[userId];
         if (!current) return prev;
@@ -450,7 +459,16 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
             users: nextUsers,
           };
         }
-        if ((current.role || 'member') === role) return prev;
+        const roleChanged = (current.role || 'member') !== role;
+        const wasSettledRemotely = Boolean(
+          remoteProgressPatch &&
+            remoteProgressPatch.updatedAt > (current.updatedAt || 0) + 1500 &&
+            (remoteProgressPatch.completedDays.length < (current.completedDays || []).length ||
+              (typeof remoteProgressPatch.points === 'number' &&
+                typeof current.points === 'number' &&
+                remoteProgressPatch.points < current.points))
+        );
+        if (!roleChanged && !wasSettledRemotely) return prev;
         return {
           ...prev,
           users: {
@@ -458,6 +476,16 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
             [userId]: {
               ...current,
               role,
+              ...(wasSettledRemotely && remoteProgressPatch
+                ? {
+                    currentDay: remoteProgressPatch.currentDay,
+                    completedDays: remoteProgressPatch.completedDays,
+                    passedChapters: remoteProgressPatch.passedChapters,
+                    quizAnswers: remoteProgressPatch.quizAnswers,
+                    points: remoteProgressPatch.points ?? current.points,
+                    updatedAt: remoteProgressPatch.updatedAt,
+                  }
+                : {}),
             },
           },
         };
@@ -1502,6 +1530,10 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
           nextConfig.dailyCalendarLock !== undefined
             ? nextConfig.dailyCalendarLock
             : stateRef.current.config.dailyCalendarLock,
+        notifications:
+          nextConfig.notifications !== undefined
+            ? nextConfig.notifications
+            : stateRef.current.config.notifications || [],
         updatedAt: now,
       };
       setState((prev) => ({
@@ -1528,6 +1560,135 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
           },
         }));
       }
+      return {
+        ok: true,
+        syncedToCloud: cloudRes.ok,
+        error: cloudRes.error,
+      };
+    },
+    [activeUser?.cloudId, activeUser?.role, isAdminVerified]
+  );
+
+  const sendAppNotification = useCallback(
+    async (input: {
+      targetType: NotificationTargetType;
+      targetUser?: UserAccount | null;
+      titleAr: string;
+      titleEn?: string;
+      messageAr: string;
+      messageEn?: string;
+      tone: NotificationTone;
+    }): Promise<{ ok: boolean; syncedToCloud: boolean; error?: string }> => {
+      const canSend = isAdminVerified || activeUser?.role === 'servant';
+      if (!canSend) {
+        return { ok: false, syncedToCloud: false, error: 'not-authorized' };
+      }
+      if (input.targetType === 'user' && !input.targetUser) {
+        return { ok: false, syncedToCloud: false, error: 'missing-target-user' };
+      }
+      const now = Date.now();
+      const senderLabel =
+        activeUser?.fullName ||
+        (isAdminVerified
+          ? stateRef.current.lang === 'ar'
+            ? 'المطور'
+            : 'Developer'
+          : stateRef.current.lang === 'ar'
+          ? 'الخادم'
+          : 'Servant');
+
+      const newNotif: AppNotification = {
+        id: `notif_${now}_${Math.random().toString(36).slice(2, 7)}`,
+        targetType: input.targetType,
+        ...(input.targetType === 'user' && input.targetUser
+          ? {
+              targetUserId: input.targetUser.id,
+              ...(input.targetUser.cloudId
+                ? { targetUserCloudId: input.targetUser.cloudId }
+                : {}),
+              targetUserName: input.targetUser.fullName,
+            }
+          : {}),
+        titleAr: input.titleAr.trim(),
+        titleEn: (input.titleEn || input.titleAr).trim(),
+        messageAr: input.messageAr.trim(),
+        messageEn: (input.messageEn || input.messageAr).trim(),
+        tone: input.tone,
+        senderName: senderLabel,
+        createdAt: now,
+      };
+
+      const existing = stateRef.current.config.notifications || [];
+      const nextList = [newNotif, ...existing].slice(0, 60);
+      const nextCfg: AppConfig = {
+        ...stateRef.current.config,
+        notifications: nextList,
+        updatedAt: now,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        config: {
+          ...prev.config,
+          notifications: nextList,
+          updatedAt: now,
+        },
+      }));
+
+      const cloudRes = await publishNotificationsToCloud(
+        nextList,
+        nextCfg,
+        !isAdminVerified ? activeUser?.cloudId : undefined
+      );
+      if (cloudRes.ok && cloudRes.updatedAt) {
+        setState((prev) => ({
+          ...prev,
+          config: {
+            ...prev.config,
+            updatedAt: cloudRes.updatedAt,
+          },
+        }));
+      }
+      return {
+        ok: true,
+        syncedToCloud: cloudRes.ok,
+        error: cloudRes.error,
+      };
+    },
+    [activeUser?.cloudId, activeUser?.fullName, activeUser?.role, isAdminVerified]
+  );
+
+  const deleteAppNotification = useCallback(
+    async (
+      notificationId: string
+    ): Promise<{ ok: boolean; syncedToCloud: boolean; error?: string }> => {
+      const canDelete = isAdminVerified || activeUser?.role === 'servant';
+      if (!canDelete) {
+        return { ok: false, syncedToCloud: false, error: 'not-authorized' };
+      }
+      const now = Date.now();
+      const existing = stateRef.current.config.notifications || [];
+      const nextList = existing.filter((n) => n.id !== notificationId);
+      const nextCfg: AppConfig = {
+        ...stateRef.current.config,
+        notifications: nextList,
+        updatedAt: now,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        config: {
+          ...prev.config,
+          notifications: nextList,
+          updatedAt: now,
+        },
+      }));
+
+      const cloudRes = await publishNotificationsToCloud(
+        nextList,
+        nextCfg,
+        !isAdminVerified ? activeUser?.cloudId : undefined
+      );
       return {
         ok: true,
         syncedToCloud: cloudRes.ok,
@@ -1615,6 +1776,59 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
     []
   );
 
+  const settleParticipantToCalendarDay = useCallback(
+    async (
+      targetUser: UserAccount
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const servantRoleActive = activeUser?.role === 'servant';
+      if (!isAdminVerified && !servantRoleActive) {
+        return { ok: false, error: 'not-authorized' };
+      }
+      const res = await settleParticipantToCalendarDayInCloud({
+        targetUser,
+        config: stateRef.current.config,
+      });
+      if (!res.ok || !res.settledUser) {
+        return { ok: false, error: res.error || 'settle-failed' };
+      }
+      const updated = res.settledUser;
+      setState((prev) => {
+        if (!prev.users[targetUser.id]) return prev;
+        return {
+          ...prev,
+          users: {
+            ...prev.users,
+            [targetUser.id]: {
+              ...prev.users[targetUser.id],
+              currentDay: updated.currentDay,
+              completedDays: updated.completedDays,
+              passedChapters: updated.passedChapters,
+              quizAnswers: updated.quizAnswers,
+              points: updated.points,
+              updatedAt: updated.updatedAt,
+            },
+          },
+        };
+      });
+      setCloudUsers((prev) =>
+        prev.map((u) =>
+          u.id === targetUser.id || (targetUser.cloudId && u.cloudId === targetUser.cloudId)
+            ? { ...u, ...updated, pin: u.pin || '' }
+            : u
+        )
+      );
+      setSummaryUsers((prev) =>
+        prev.map((u) =>
+          u.id === targetUser.id || (targetUser.cloudId && u.cloudId === targetUser.cloudId)
+            ? { ...u, ...updated, pin: u.pin || '' }
+            : u
+        )
+      );
+      return { ok: true };
+    },
+    [activeUser?.role, isAdminVerified]
+  );
+
   // Merge local state.users + summaryUsers + cloudUsers (all devices)
   const allKnownUsers: UserAccount[] = useMemo(() => {
     const mergedMap = new Map<string, UserAccount>();
@@ -1645,17 +1859,17 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
   }, [state.users, summaryUsers, cloudUsers]);
 
   const stats = useMemo(() => {
-    const completedSet = new Set(completedDays.filter((d) => d >= 1 && d <= totalDays));
-    const completedChapterKeys = new Set<string>();
-    for (const d of completedSet) {
-      for (const ref of getDayPlan(d, readingPlan).readings) {
-        completedChapterKeys.add(getChapterKey(ref.book, ref.chapter));
-      }
-    }
-    for (const [k, passed] of Object.entries(passedChapters)) {
-      if (passed) completedChapterKeys.add(k);
-    }
-    const completedChapters = Math.min(TOTAL_GOSPEL_CHAPTERS, completedChapterKeys.size);
+    const cal = activeUser
+      ? getEffectiveCalendarProgress(activeUser, state.config)
+      : null;
+    const breakdown = activeUser
+      ? calculateUserPointsBreakdown(activeUser, state.config)
+      : null;
+    const effectiveDays = cal ? cal.effectiveCompletedDays : completedDays.filter((d) => d >= 1 && d <= totalDays);
+    const completedSet = new Set(effectiveDays);
+    const completedChapters = breakdown
+      ? breakdown.completedChapters
+      : 0;
     const percent = Math.round((completedChapters / TOTAL_GOSPEL_CHAPTERS) * 100);
 
     const sorted = [...completedSet].sort((a, b) => a - b);
@@ -1678,8 +1892,12 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
       totalChapters: TOTAL_GOSPEL_CHAPTERS,
       percent,
       streak: currentStreak,
+      frozenPoints: breakdown?.frozenPoints || 0,
+      frozenDaysCount: breakdown?.frozenDaysCount || 0,
+      frozenChaptersCount: breakdown?.frozenChaptersCount || 0,
+      aheadDaysCount: breakdown?.aheadDaysCount || 0,
     };
-  }, [completedDays, passedChapters, currentDay, totalDays, readingPlan]);
+  }, [activeUser, state.config, completedDays, currentDay, totalDays]);
 
   return {
     state,
@@ -1721,7 +1939,10 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
     dismissPwaBanner,
     saveConfig,
     saveServantContent,
+    sendAppNotification,
+    deleteAppNotification,
     deleteParticipantAccount,
+    settleParticipantToCalendarDay,
     promoteParticipantRole,
     importConfig,
     resetConfigToDefaults,

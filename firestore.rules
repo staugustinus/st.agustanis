@@ -82,7 +82,7 @@ service cloud.firestore {
           'journeyMigrated', 'pin2027Migrated',
           'lentStartDate', 'lentEndDate', 'sequentialLock', 'dailyCalendarLock', 'christmasTheme',
           'copy', 'quotes', 'practices', 'competition',
-          'games', 'extraQuizzes', 'medGkMigrated', 'onePointPerQuizMigrated', 'chapterQuestionOverrides', 'quizPoints',
+          'games', 'extraQuizzes', 'medGkMigrated', 'onePointPerQuizMigrated', 'chapterQuestionOverrides', 'quizPoints', 'notifications',
           'updatedAt', 'updatedBy'
         ])
         && (!('sectionOrder' in data) || (data.sectionOrder is list && data.sectionOrder.size() <= 10))
@@ -97,6 +97,7 @@ service cloud.firestore {
         && (!('onePointPerQuizMigrated' in data) || data.onePointPerQuizMigrated is bool)
         && (!('chapterQuestionOverrides' in data) || data.chapterQuestionOverrides is map)
         && (!('quizPoints' in data) || isValidQuizPoints(data.quizPoints))
+        && (!('notifications' in data) || (data.notifications is list && data.notifications.size() <= 60))
         && (!('fontPreset' in data) || data.fontPreset in ['cairo', 'tajawal', 'almarai', 'amiri', 'rubik'])
         && (!('lightTextColor' in data) || (data.lightTextColor is string && data.lightTextColor.size() <= 20))
         && (!('darkTextColor' in data) || (data.darkTextColor is string && data.darkTextColor.size() <= 20))

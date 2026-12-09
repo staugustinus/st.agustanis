@@ -8,6 +8,7 @@ import {
 } from '../data/extraCompetitions';
 import {
   buildReadingPlan,
+  computeSuggestedDay,
   DEFAULT_COMPETITION_END_DATE,
   formatNumber,
   formatReadingRange,
@@ -123,8 +124,184 @@ export function getGamePlaysToday(
   return typeof val === 'number' && Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
 }
 
+export interface EffectiveCalendarProgress {
+  startDate: string;
+  endDate: string;
+  totalDays: number;
+  plan: DayPlan[];
+  dailyCalendarLockEnabled: boolean;
+  calendarMaxDay: number;
+  maxCountedDay: number;
+  chapterDayMap: Map<string, number>;
+  allCompletedDays: number[];
+  effectiveCompletedDays: number[];
+  futureCompletedDays: number[];
+  allChapterKeys: Set<string>;
+  effectiveChapterKeys: Set<string>;
+  futureChapterKeys: Set<string>;
+  maxRecordedDay: number;
+  aheadDaysCount: number;
+  isAheadOfSchedule: boolean;
+}
+
+export function getEffectiveCalendarProgress(
+  user: Partial<UserAccount>,
+  config?: AppConfig
+): EffectiveCalendarProgress {
+  const startDate =
+    user.planStartDate || config?.lentStartDate || getTodayDateString();
+  const endDate = config?.lentEndDate || DEFAULT_COMPETITION_END_DATE;
+  const totalDays = getDaysBetweenInclusive(startDate, endDate);
+  const plan = buildReadingPlan(totalDays);
+  const dailyCalendarLockEnabled = config?.dailyCalendarLock !== false;
+  const calendarMaxDay = computeSuggestedDay(startDate, totalDays);
+  const maxCountedDay = dailyCalendarLockEnabled ? calendarMaxDay : totalDays;
+
+  const chapterDayMap = new Map<string, number>();
+  for (const dayPlan of plan) {
+    for (const ref of dayPlan.readings) {
+      chapterDayMap.set(getChapterKey(ref.book, ref.chapter), dayPlan.day);
+    }
+  }
+
+  const allCompletedSet = new Set(
+    Array.isArray(user.completedDays)
+      ? user.completedDays.filter((d) => typeof d === 'number' && d >= 1 && d <= totalDays)
+      : []
+  );
+  const allCompletedDays = [...allCompletedSet].sort((a, b) => a - b);
+  const effectiveCompletedDays = allCompletedDays.filter((d) => d <= maxCountedDay);
+  const futureCompletedDays = allCompletedDays.filter((d) => d > maxCountedDay);
+
+  const allChapterKeys = new Set<string>();
+  for (const d of allCompletedDays) {
+    for (const ref of getDayPlan(d, plan).readings) {
+      allChapterKeys.add(getChapterKey(ref.book, ref.chapter));
+    }
+  }
+  for (const [k, passed] of Object.entries(user.passedChapters || {})) {
+    if (passed) allChapterKeys.add(k);
+  }
+
+  const effectiveChapterKeys = new Set<string>();
+  for (const d of effectiveCompletedDays) {
+    for (const ref of getDayPlan(d, plan).readings) {
+      effectiveChapterKeys.add(getChapterKey(ref.book, ref.chapter));
+    }
+  }
+  for (const [k, passed] of Object.entries(user.passedChapters || {})) {
+    if (!passed) continue;
+    const chDay = chapterDayMap.get(k) ?? 1;
+    if (chDay <= maxCountedDay) {
+      effectiveChapterKeys.add(k);
+    }
+  }
+
+  const futureChapterKeys = new Set<string>();
+  for (const k of allChapterKeys) {
+    if (!effectiveChapterKeys.has(k)) {
+      futureChapterKeys.add(k);
+    }
+  }
+
+  let maxRecordedDay =
+    allCompletedDays.length > 0 ? allCompletedDays[allCompletedDays.length - 1] : 0;
+  for (const k of allChapterKeys) {
+    const chDay = chapterDayMap.get(k);
+    if (chDay && chDay > maxRecordedDay) maxRecordedDay = chDay;
+  }
+  for (const [key, sel] of Object.entries(user.quizAnswers || {})) {
+    if (typeof sel !== 'number') continue;
+    const chDay = chapterDayMap.get(key);
+    if (chDay && chDay > maxRecordedDay) maxRecordedDay = chDay;
+  }
+
+  const aheadDaysCount = dailyCalendarLockEnabled
+    ? Math.max(0, maxRecordedDay - calendarMaxDay)
+    : 0;
+  const hasFutureQuizAnswer =
+    dailyCalendarLockEnabled &&
+    Object.entries(user.quizAnswers || {}).some(([key, sel]) => {
+      if (typeof sel !== 'number') return false;
+      const chDay = chapterDayMap.get(key);
+      return Boolean(chDay && chDay > maxCountedDay);
+    });
+  const isAheadOfSchedule =
+    dailyCalendarLockEnabled &&
+    (futureCompletedDays.length > 0 ||
+      futureChapterKeys.size > 0 ||
+      hasFutureQuizAnswer ||
+      aheadDaysCount > 0);
+
+  return {
+    startDate,
+    endDate,
+    totalDays,
+    plan,
+    dailyCalendarLockEnabled,
+    calendarMaxDay,
+    maxCountedDay,
+    chapterDayMap,
+    allCompletedDays,
+    effectiveCompletedDays,
+    futureCompletedDays,
+    allChapterKeys,
+    effectiveChapterKeys,
+    futureChapterKeys,
+    maxRecordedDay,
+    aheadDaysCount,
+    isAheadOfSchedule,
+  };
+}
+
+export function buildSettledToCalendarDayPatch(
+  user: Partial<UserAccount>,
+  config?: AppConfig
+): {
+  calendarMaxDay: number;
+  completedDays: number[];
+  passedChapters: Record<string, boolean>;
+  quizAnswers: Record<string, number>;
+  currentDay: number;
+} {
+  const cal = getEffectiveCalendarProgress(user, config);
+  const cutoff = cal.calendarMaxDay;
+
+  const completedDays = cal.allCompletedDays.filter((d) => d <= cutoff);
+
+  const passedChapters: Record<string, boolean> = {};
+  for (const [k, passed] of Object.entries(user.passedChapters || {})) {
+    if (!passed) continue;
+    const chDay = cal.chapterDayMap.get(k) ?? 1;
+    if (chDay <= cutoff) {
+      passedChapters[k] = true;
+    }
+  }
+
+  const quizAnswers: Record<string, number> = {};
+  for (const [k, sel] of Object.entries(user.quizAnswers || {})) {
+    if (typeof sel !== 'number') continue;
+    const chDay = cal.chapterDayMap.get(k);
+    if (chDay !== undefined && chDay > cutoff) {
+      continue;
+    }
+    quizAnswers[k] = sel;
+  }
+
+  const currentDay = Math.max(1, Math.min(user.currentDay || 1, cutoff));
+
+  return {
+    calendarMaxDay: cutoff,
+    completedDays,
+    passedChapters,
+    quizAnswers,
+    currentDay,
+  };
+}
+
 export interface PointsBreakdown {
   completedChapters: number;
+  completedDaysCount: number;
   readingPoints: number;
   chapterQuizCorrectCount: number;
   chapterQuizPoints: number;
@@ -140,37 +317,32 @@ export interface PointsBreakdown {
   gamePoints: number;
   bonusPoints: number;
   totalPoints: number;
+  frozenChaptersCount: number;
+  frozenDaysCount: number;
+  frozenChapterQuizCorrectCount: number;
+  frozenPoints: number;
+  rawTotalPoints: number;
+  calendarMaxDay: number;
+  maxRecordedDay: number;
+  aheadDaysCount: number;
+  isAheadOfSchedule: boolean;
 }
 
 export function calculateUserPointsBreakdown(
   user: Partial<UserAccount>,
   config?: AppConfig
 ): PointsBreakdown {
-  const startDate =
-    user.planStartDate || config?.lentStartDate || getTodayDateString();
-  const endDate = config?.lentEndDate || DEFAULT_COMPETITION_END_DATE;
-  const totalDays = getDaysBetweenInclusive(startDate, endDate);
-  const plan = buildReadingPlan(totalDays);
+  const cal = getEffectiveCalendarProgress(user, config);
 
-  const completedDaysList = Array.isArray(user.completedDays)
-    ? user.completedDays.filter((d) => typeof d === 'number' && d >= 1 && d <= totalDays)
-    : [];
-  const completedSet = new Set(completedDaysList);
-
-  const completedChapterKeys = new Set<string>();
-  for (const d of completedSet) {
-    for (const ref of getDayPlan(d, plan).readings) {
-      completedChapterKeys.add(getChapterKey(ref.book, ref.chapter));
-    }
-  }
-  for (const [k, passed] of Object.entries(user.passedChapters || {})) {
-    if (passed) completedChapterKeys.add(k);
-  }
-
-  const completedChapters = Math.min(TOTAL_GOSPEL_CHAPTERS, completedChapterKeys.size);
+  const completedChapters = Math.min(TOTAL_GOSPEL_CHAPTERS, cal.effectiveChapterKeys.size);
+  const completedDaysCount = cal.effectiveCompletedDays.length;
   const readingPoints =
     completedChapters * POINTS_PER_CHAPTER +
-    completedSet.size * POINTS_PER_DAY_COMPLETION;
+    completedDaysCount * POINTS_PER_DAY_COMPLETION;
+
+  const allChaptersClamped = Math.min(TOTAL_GOSPEL_CHAPTERS, cal.allChapterKeys.size);
+  const frozenChaptersCount = Math.max(0, allChaptersClamped - completedChapters);
+  const frozenDaysCount = cal.futureCompletedDays.length;
 
   const qPtsCfg = getEffectiveQuizPoints(config);
   const extraQuizList = getEffectiveExtraQuizzes(config);
@@ -184,15 +356,25 @@ export function calculateUserPointsBreakdown(
 
   let chapterQuizCorrectCount = 0;
   let chapterQuizPoints = 0;
+  let frozenChapterQuizCorrectCount = 0;
+  let frozenChapterQuizPoints = 0;
   let extraQuizCorrectCount = 0;
   let extraQuizPoints = 0;
   for (const [key, selectedIdx] of Object.entries(user.quizAnswers || {})) {
     if (typeof selectedIdx !== 'number') continue;
     const override = config?.chapterQuestionOverrides?.[key];
     const chapterQ = override || CHAPTER_QUESTIONS[key];
-    if (chapterQ && !override?.disabled && selectedIdx === chapterQ.correctIndex) {
-      chapterQuizCorrectCount++;
-      chapterQuizPoints += qPtsCfg.gospelQuizPoints;
+    if (chapterQ && !override?.disabled) {
+      if (selectedIdx === chapterQ.correctIndex) {
+        const chDay = cal.chapterDayMap.get(key) ?? 1;
+        if (cal.dailyCalendarLockEnabled && chDay > cal.maxCountedDay) {
+          frozenChapterQuizCorrectCount++;
+          frozenChapterQuizPoints += qPtsCfg.gospelQuizPoints;
+        } else {
+          chapterQuizCorrectCount++;
+          chapterQuizPoints += qPtsCfg.gospelQuizPoints;
+        }
+      }
       continue;
     }
     const extraCustomQ = extraLookup.get(key);
@@ -241,9 +423,15 @@ export function calculateUserPointsBreakdown(
     200000,
     readingPoints + quizPoints + competitionPoints + gamePoints + bonusPoints
   );
+  const frozenPoints =
+    frozenChaptersCount * POINTS_PER_CHAPTER +
+    frozenDaysCount * POINTS_PER_DAY_COMPLETION +
+    frozenChapterQuizPoints;
+  const rawTotalPoints = Math.min(200000, totalPoints + frozenPoints);
 
   return {
     completedChapters,
+    completedDaysCount,
     readingPoints,
     chapterQuizCorrectCount,
     chapterQuizPoints,
@@ -259,6 +447,15 @@ export function calculateUserPointsBreakdown(
     gamePoints,
     bonusPoints,
     totalPoints,
+    frozenChaptersCount,
+    frozenDaysCount,
+    frozenChapterQuizCorrectCount,
+    frozenPoints,
+    rawTotalPoints,
+    calendarMaxDay: cal.calendarMaxDay,
+    maxRecordedDay: cal.maxRecordedDay,
+    aheadDaysCount: cal.aheadDaysCount,
+    isAheadOfSchedule: cal.isAheadOfSchedule || frozenPoints > 0,
   };
 }
 

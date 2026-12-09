@@ -162,4 +162,5 @@ export const DEFAULT_CONFIG: AppConfig = {
   },
   games: DEFAULT_GAMES_CONFIG,
   quizPoints: DEFAULT_QUIZ_POINTS,
+  notifications: [],
 };

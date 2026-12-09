@@ -43,6 +43,7 @@ import {
 } from './data/defaultConfig';
 import type {
   AppConfig,
+  AppNotification,
   ChapterQuestionOverride,
   CompetitionConfig,
   ElementColorsConfig,
@@ -56,7 +57,9 @@ import type {
 } from './types';
 import { normalizeNameKey } from './utils/digits';
 import {
+  buildSettledToCalendarDayPatch,
   calculateUserPointsBreakdown,
+  getEffectiveCalendarProgress,
   getEffectiveExtraQuizzes,
   getEffectiveGamesConfig,
   getEffectiveQuizPoints,
@@ -354,6 +357,37 @@ function sanitizeQuizPoints(qp?: QuizPointsConfig): QuizPointsConfig {
   };
 }
 
+function sanitizeNotifications(list?: AppNotification[]): AppNotification[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((item) => item && typeof item === 'object' && typeof item.messageAr === 'string')
+    .slice(0, 60)
+    .map((item, idx) => ({
+      id: String(item.id || `notif_${Date.now()}_${idx}`).slice(0, 64),
+      targetType: item.targetType === 'user' ? 'user' : 'all',
+      ...(item.targetType === 'user' && item.targetUserId
+        ? { targetUserId: String(item.targetUserId).slice(0, 128) }
+        : {}),
+      ...(item.targetType === 'user' && item.targetUserCloudId
+        ? { targetUserCloudId: String(item.targetUserCloudId).slice(0, 128) }
+        : {}),
+      ...(item.targetType === 'user' && item.targetUserName
+        ? { targetUserName: String(item.targetUserName).slice(0, 120) }
+        : {}),
+      titleAr: String(item.titleAr || '').slice(0, 160),
+      titleEn: String(item.titleEn || '').slice(0, 160),
+      messageAr: String(item.messageAr || '').slice(0, 1000),
+      messageEn: String(item.messageEn || '').slice(0, 1000),
+      tone:
+        item.tone === 'warning' || item.tone === 'celebration' ? item.tone : 'info',
+      senderName: String(item.senderName || 'الخادم').slice(0, 120),
+      createdAt:
+        typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
+          ? item.createdAt
+          : Date.now(),
+    }));
+}
+
 function sanitizeDailyGamePlays(plays?: Record<string, number>): Record<string, number> {
   const out: Record<string, number> = {};
   if (!plays || typeof plays !== 'object') return out;
@@ -497,6 +531,7 @@ export async function publishAppConfigToCloud(
     onePointPerQuizMigrated: true,
     chapterQuestionOverrides: sanitizeChapterOverrides(config.chapterQuestionOverrides),
     quizPoints: sanitizeQuizPoints(config.quizPoints),
+    notifications: sanitizeNotifications(config.notifications),
     updatedAt: now,
     updatedBy: adminVerified ? currentUser!.uid : resolvedServantId,
   };
@@ -529,6 +564,7 @@ export async function publishServantContentToCloud(
     onePointPerQuizMigrated: true,
     chapterQuestionOverrides: sanitizeChapterOverrides(config.chapterQuestionOverrides),
     quizPoints: sanitizeQuizPoints(config.quizPoints),
+    notifications: sanitizeNotifications(config.notifications),
     lentStartDate: (config.lentStartDate || getTodayDateString()).slice(0, 20),
     lentEndDate: (config.lentEndDate || DEFAULT_COMPETITION_END_DATE).slice(0, 20),
     accentColor: (config.accentColor || '#DC2626').slice(0, 20),
@@ -564,29 +600,50 @@ export async function publishServantContentToCloud(
   }
 }
 
+export async function publishNotificationsToCloud(
+  notifications: AppNotification[],
+  fullConfig: AppConfig,
+  servantDocId?: string
+): Promise<{ ok: boolean; updatedAt?: number; error?: string }> {
+  const currentUser = auth.currentUser;
+  const adminVerified = isVerifiedAdminUser(currentUser);
+  const resolvedServantId = !adminVerified && servantDocId ? servantDocId.slice(0, 128) : '';
+  if (!adminVerified && !resolvedServantId) {
+    return { ok: false, error: 'not-authorized' };
+  }
+
+  const sanitized = sanitizeNotifications(notifications);
+  const now = Date.now();
+  const ref = doc(db, 'app_config', 'main');
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      return publishAppConfigToCloud(
+        { ...fullConfig, notifications: sanitized },
+        resolvedServantId || undefined
+      );
+    }
+    await updateDoc(ref, {
+      notifications: sanitized,
+      updatedAt: now,
+      updatedBy: adminVerified ? currentUser!.uid : resolvedServantId,
+    });
+    return { ok: true, updatedAt: now };
+  } catch (err) {
+    const info = handleFirestoreError(err, OperationType.UPDATE, 'app_config/main');
+    return { ok: false, error: info.error };
+  }
+}
+
 function computeParticipantProgressFields(
   user: UserAccount,
   config: AppConfig
 ): { completedChapters: number; percent: number; streak: number } {
-  const startDate = user.planStartDate || config.lentStartDate || getTodayDateString();
-  const endDate = config.lentEndDate || DEFAULT_COMPETITION_END_DATE;
-  const totalDays = getDaysBetweenInclusive(startDate, endDate);
-  const plan = buildReadingPlan(totalDays);
-  const completedSet = new Set(
-    (user.completedDays || []).filter((d) => d >= 1 && d <= totalDays)
-  );
-  const completedChapterKeys = new Set<string>();
-  for (const d of completedSet) {
-    for (const ref of getDayPlan(d, plan).readings) {
-      completedChapterKeys.add(getChapterKey(ref.book, ref.chapter));
-    }
-  }
-  for (const [k, passed] of Object.entries(user.passedChapters || {})) {
-    if (passed) completedChapterKeys.add(k);
-  }
+  const cal = getEffectiveCalendarProgress(user, config);
+  const completedSet = new Set(cal.effectiveCompletedDays);
   const completedChaptersClamped = Math.min(
     TOTAL_GOSPEL_CHAPTERS,
-    Math.max(0, completedChapterKeys.size)
+    Math.max(0, cal.effectiveChapterKeys.size)
   );
   const percent = Math.min(
     100,
@@ -596,9 +653,12 @@ function computeParticipantProgressFields(
   const sorted = [...completedSet].sort((a, b) => a - b);
   let streak = 0;
   if (sorted.length > 0) {
+    const effectiveCurrent = cal.dailyCalendarLockEnabled
+      ? Math.min(user.currentDay || 1, cal.calendarMaxDay)
+      : user.currentDay;
     let anchor = sorted[sorted.length - 1];
-    if (completedSet.has(user.currentDay)) {
-      anchor = user.currentDay;
+    if (completedSet.has(effectiveCurrent)) {
+      anchor = effectiveCurrent;
     }
     let cursor = anchor;
     while (cursor >= 1 && completedSet.has(cursor)) {
@@ -851,7 +911,11 @@ export async function reconcileParticipantPointsInCloud(
   for (const u of users) {
     const docId = u.cloudId || (await getParticipantDocId(normalizeNameKey(u.fullName)));
     const pts = calculateUserPointsBreakdown(u, config);
-    if (typeof u.points === 'number' && u.points === pts.totalPoints) {
+    const metrics = computeParticipantProgressFields(u, config);
+    if (
+      typeof u.points === 'number' &&
+      u.points === pts.totalPoints
+    ) {
       continue;
     }
     try {
@@ -859,6 +923,9 @@ export async function reconcileParticipantPointsInCloud(
         points: pts.totalPoints,
         gameWins: pts.gameWins,
         gamePoints: pts.gamePoints,
+        completedChapters: metrics.completedChapters,
+        percent: metrics.percent,
+        streak: metrics.streak,
         updatedAt: Date.now(),
       });
       updatedCount++;
@@ -867,6 +934,52 @@ export async function reconcileParticipantPointsInCloud(
     }
   }
   return updatedCount;
+}
+
+export async function settleParticipantToCalendarDayInCloud(params: {
+  targetUser: UserAccount;
+  config: AppConfig;
+}): Promise<{ ok: boolean; settledUser?: UserAccount; error?: string }> {
+  const { targetUser, config } = params;
+  const nameKey = normalizeNameKey(targetUser.fullName);
+  const docId = targetUser.cloudId || (await getParticipantDocId(nameKey));
+  const now = Date.now();
+  const patch = buildSettledToCalendarDayPatch(targetUser, config);
+  const settledUser: UserAccount = {
+    ...targetUser,
+    cloudId: docId,
+    currentDay: patch.currentDay,
+    completedDays: patch.completedDays,
+    passedChapters: patch.passedChapters,
+    quizAnswers: patch.quizAnswers,
+    updatedAt: now,
+  };
+  const metrics = computeParticipantProgressFields(settledUser, config);
+  const pts = calculateUserPointsBreakdown(settledUser, config);
+  settledUser.points = pts.totalPoints;
+
+  try {
+    const participantRef = doc(db, 'participants', docId);
+    const snap = await getDoc(participantRef);
+    if (snap.exists() && snap.data()?.deleted !== true) {
+      await updateDoc(participantRef, {
+        currentDay: settledUser.currentDay,
+        completedDays: settledUser.completedDays,
+        passedChapters: settledUser.passedChapters,
+        quizAnswers: settledUser.quizAnswers,
+        completedChapters: metrics.completedChapters,
+        percent: metrics.percent,
+        streak: metrics.streak,
+        points: pts.totalPoints,
+        updatedAt: now,
+      });
+    }
+    await upsertParticipantSummaryInCloud(settledUser, config);
+    return { ok: true, settledUser };
+  } catch (err) {
+    const info = handleFirestoreError(err, OperationType.UPDATE, `participants/${docId}`);
+    return { ok: false, error: info.error };
+  }
 }
 
 export async function createParticipantInCloud(
@@ -1150,7 +1263,18 @@ export async function promoteParticipantRoleInCloud(
 
 export function subscribeParticipantSelf(
   docId: string,
-  onUpdate: (patch: { role: ParticipantRole; deleted?: boolean }) => void
+  onUpdate: (patch: {
+    role: ParticipantRole;
+    deleted?: boolean;
+    remoteProgressPatch?: {
+      currentDay: number;
+      completedDays: number[];
+      passedChapters: Record<string, boolean>;
+      quizAnswers: Record<string, number>;
+      points?: number;
+      updatedAt: number;
+    };
+  }) => void
 ): Unsubscribe {
   return onSnapshot(
     doc(db, 'participants', docId),
@@ -1158,7 +1282,27 @@ export function subscribeParticipantSelf(
       if (!snap.exists()) return;
       const data = snap.data() as Record<string, unknown>;
       const role: ParticipantRole = data.role === 'servant' ? 'servant' : 'member';
-      onUpdate({ role, deleted: data.deleted === true });
+      const updatedAt = typeof data.updatedAt === 'number' ? data.updatedAt : 0;
+      const remoteProgressPatch =
+        updatedAt > 0
+          ? {
+              currentDay: typeof data.currentDay === 'number' ? data.currentDay : 1,
+              completedDays: Array.isArray(data.completedDays)
+                ? (data.completedDays as number[])
+                : [],
+              passedChapters:
+                data.passedChapters && typeof data.passedChapters === 'object'
+                  ? (data.passedChapters as Record<string, boolean>)
+                  : {},
+              quizAnswers:
+                data.quizAnswers && typeof data.quizAnswers === 'object'
+                  ? (data.quizAnswers as Record<string, number>)
+                  : {},
+              points: typeof data.points === 'number' ? data.points : undefined,
+              updatedAt,
+            }
+          : undefined;
+      onUpdate({ role, deleted: data.deleted === true, remoteProgressPatch });
     },
     (error) => {
       handleFirestoreError(error, OperationType.GET, `participants/${docId}`);

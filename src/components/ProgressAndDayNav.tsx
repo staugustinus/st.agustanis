@@ -25,6 +25,10 @@ interface ProgressAndDayNavProps {
     totalChapters: number;
     percent: number;
     streak: number;
+    frozenPoints?: number;
+    frozenDaysCount?: number;
+    frozenChaptersCount?: number;
+    aheadDaysCount?: number;
   };
   maxUnlockedDay: number;
   calendarMaxDay: number;
