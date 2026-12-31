@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -107,6 +107,9 @@ export const GospelReader: React.FC<GospelReaderProps> = ({
     }));
   };
 
+  const activeLangRef = useRef<Language>(lang);
+  activeLangRef.current = lang;
+
   const loadDataset = async (targetLang: Language) => {
     if (datasets[targetLang]) {
       setLoading(false);
@@ -120,15 +123,19 @@ export const GospelReader: React.FC<GospelReaderProps> = ({
       if (!res.ok) throw new Error('Failed to load');
       const json = (await res.json()) as GospelsDataset;
       setDatasets((prev) => ({ ...prev, [targetLang]: json }));
-      setLoading(false);
+      if (activeLangRef.current === targetLang) {
+        setLoading(false);
+      }
     } catch {
-      setError(true);
-      setLoading(false);
+      if (activeLangRef.current === targetLang) {
+        setError(true);
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    loadDataset(lang);
+    void loadDataset(lang);
   }, [lang]);
 
   // Reset selected verse when switching day/tab/chapter
@@ -467,8 +474,14 @@ export const GospelReader: React.FC<GospelReaderProps> = ({
                 chapterQuestionOverrides
               );
               const wrongIdx = wrongChoiceByChapter[chKey] ?? null;
-              const options = lang === 'ar' ? quiz.optionsAr : quiz.optionsEn;
-              const optionLabels = lang === 'ar' ? ['أ', 'ب', 'ج'] : ['A', 'B', 'C'];
+              const rawPrimaryOpts = lang === 'ar' ? quiz.optionsAr : quiz.optionsEn;
+              const rawFallbackOpts = lang === 'ar' ? quiz.optionsEn : quiz.optionsAr;
+              const optCount = Math.max(quiz.optionsAr?.length || 0, quiz.optionsEn?.length || 0);
+              const options = Array.from({ length: optCount }, (_, i) => ({
+                text: rawPrimaryOpts?.[i]?.trim() || rawFallbackOpts?.[i]?.trim() || '',
+                originalIndex: i,
+              })).filter((o) => o.text.length > 0);
+              const optionLabels = lang === 'ar' ? ['أ', 'ب', 'ج', 'د', 'هـ'] : ['A', 'B', 'C', 'D', 'E'];
               const nextRef = getNextChapter(chBlock.bookKey, chBlock.chapter);
               const nextIsUnlockedInSameBook =
                 Boolean(nextRef) &&
@@ -650,7 +663,7 @@ export const GospelReader: React.FC<GospelReaderProps> = ({
                     </p>
 
                     <div className="grid grid-cols-1 gap-2">
-                      {options.map((optText, idx) => {
+                      {options.map(({ text: optText, originalIndex: idx }) => {
                         const isCorrectOpt = idx === quiz.correctIndex;
                         const isWrongSelected = !isChPassed && wrongIdx === idx;
                         const showAsCorrect = isChPassed && isCorrectOpt;
@@ -689,7 +702,7 @@ export const GospelReader: React.FC<GospelReaderProps> = ({
                                     : 'bg-stone-100 dark:bg-white/10 text-stone-700 dark:text-stone-200'
                                 }`}
                               >
-                                {optionLabels[idx]}
+                                {optionLabels[idx] || formatNumber(idx + 1, lang)}
                               </span>
                               <span>{optText}</span>
                             </span>

@@ -74,10 +74,20 @@ export const StarCatcherGame: React.FC<StarCatcherGameProps> = ({
   const scoreRef = useRef(0);
   const livesRef = useRef(3);
   const timeRef = useRef(roundSeconds);
+  const lastDisplayedTimeRef = useRef(roundSeconds);
+  const toneTimersRef = useRef<number[]>([]);
   const spawnAccumRef = useRef(0);
   const nextIdRef = useRef(1);
   const gameStateRef = useRef<GameState>('TITLE_MENU');
   const audioCtxRef = useRef<AudioContext | null>(null);
+
+  useEffect(() => {
+    if (gameState === 'TITLE_MENU') {
+      setTimeLeft(roundSeconds);
+      timeRef.current = roundSeconds;
+      lastDisplayedTimeRef.current = roundSeconds;
+    }
+  }, [gameState, roundSeconds]);
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
   const onWinRef = useRef(onWinRound);
@@ -119,6 +129,10 @@ export const StarCatcherGame: React.FC<StarCatcherGameProps> = ({
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    for (const id of toneTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    toneTimersRef.current = [];
   }, []);
 
   const drawScene = useCallback(
@@ -260,6 +274,7 @@ export const StarCatcherGame: React.FC<StarCatcherGameProps> = ({
     scoreRef.current = 0;
     livesRef.current = 3;
     timeRef.current = roundSeconds;
+    lastDisplayedTimeRef.current = roundSeconds;
     spawnAccumRef.current = 0;
     gameStateRef.current = 'PLAYING';
     setScore(0);
@@ -276,7 +291,11 @@ export const StarCatcherGame: React.FC<StarCatcherGameProps> = ({
       lastTs = now;
 
       timeRef.current = Math.max(0, timeRef.current - dt);
-      setTimeLeft(Math.ceil(timeRef.current));
+      const ceilSec = Math.ceil(timeRef.current);
+      if (ceilSec !== lastDisplayedTimeRef.current) {
+        lastDisplayedTimeRef.current = ceilSec;
+        setTimeLeft(ceilSec);
+      }
 
       const moveSpeed = 270;
       if (keysRef.current.left) {
@@ -358,11 +377,13 @@ export const StarCatcherGame: React.FC<StarCatcherGameProps> = ({
         gameStateRef.current = 'WON';
         setResultVerse((prev) => pickRandomBeirutVerse('win', prev?.id));
         setGameState('WON');
-        playTone(523.25, 0.09, 'triangle');
-        window.setTimeout(() => playTone(659.25, 0.09, 'triangle'), 90);
-        window.setTimeout(() => playTone(783.99, 0.16, 'triangle'), 180);
-        onWinRef.current(rewardPointsRef.current);
         stopLoop();
+        playTone(523.25, 0.09, 'triangle');
+        toneTimersRef.current = [
+          window.setTimeout(() => playTone(659.25, 0.09, 'triangle'), 90),
+          window.setTimeout(() => playTone(783.99, 0.16, 'triangle'), 180),
+        ];
+        onWinRef.current(rewardPointsRef.current);
         return;
       }
 

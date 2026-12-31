@@ -34,14 +34,40 @@ export function getTodayDateString(): string {
   return `${y}-${m}-${d}`;
 }
 
+function parseYmdToUtcMs(dateStr: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dateStr || '').trim());
+  if (!match) {
+    const fallback = new Date(`${dateStr}T00:00:00Z`);
+    return Number.isNaN(fallback.getTime()) ? null : fallback.getTime();
+  }
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const utcMs = Date.UTC(y, m - 1, d);
+  const check = new Date(utcMs);
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  return utcMs;
+}
+
+export function getCalendarDayDiff(fromDate: string, toDate: string): number | null {
+  const fromMs = parseYmdToUtcMs(fromDate);
+  const toMs = parseYmdToUtcMs(toDate);
+  if (fromMs === null || toMs === null) return null;
+  return Math.round((toMs - fromMs) / (1000 * 60 * 60 * 24));
+}
+
 export function getDaysBetweenInclusive(startDate: string, endDate: string): number {
-  const start = new Date(`${startDate}T00:00:00`);
-  const end = new Date(`${endDate}T00:00:00`);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+  const diff = getCalendarDayDiff(startDate, endDate);
+  if (diff === null) {
     return TOTAL_LENT_DAYS;
   }
-  const diff = Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-  return Math.max(1, diff);
+  return Math.max(1, diff + 1);
 }
 
 /**
@@ -165,13 +191,14 @@ export function formatNumber(n: number, lang: 'ar' | 'en'): string {
 }
 
 export function formatDateReadable(dateStr: string, lang: 'ar' | 'en'): string {
-  const dt = new Date(`${dateStr}T00:00:00`);
-  if (Number.isNaN(dt.getTime())) return dateStr;
+  const utcMs = parseYmdToUtcMs(dateStr);
+  if (utcMs === null) return dateStr;
   return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-US', {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
-  }).format(dt);
+    timeZone: 'UTC',
+  }).format(new Date(utcMs));
 }
 
 export function getDayDateString(
@@ -179,16 +206,16 @@ export function getDayDateString(
   day: number,
   lang: 'ar' | 'en'
 ): string {
-  const base = new Date(`${planStartDate}T00:00:00`);
-  if (Number.isNaN(base.getTime())) {
+  const baseMs = parseYmdToUtcMs(planStartDate);
+  if (baseMs === null) {
     return lang === 'ar' ? `اليوم ${formatNumber(day, 'ar')}` : `Day ${day}`;
   }
-  const target = new Date(base);
-  target.setDate(base.getDate() + (day - 1));
+  const target = new Date(baseMs + (day - 1) * 24 * 60 * 60 * 1000);
   return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-US', {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
+    timeZone: 'UTC',
   }).format(target);
 }
 
@@ -196,13 +223,9 @@ export function computeSuggestedDay(
   planStartDate: string,
   totalDays: number = TOTAL_LENT_DAYS
 ): number {
-  const base = new Date(`${planStartDate}T00:00:00`);
-  if (Number.isNaN(base.getTime())) return 1;
-  const now = new Date();
-  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const diffDays =
-    Math.floor((todayMidnight.getTime() - base.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-  return Math.max(1, Math.min(totalDays, diffDays));
+  const diff = getCalendarDayDiff(planStartDate, getTodayDateString());
+  if (diff === null) return 1;
+  return Math.max(1, Math.min(totalDays, diff + 1));
 }
 
 export function computeMaxUnlockedDay(

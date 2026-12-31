@@ -149,6 +149,8 @@ export const NativityMemoryGame: React.FC<NativityMemoryGameProps> = ({
   const lockBoardRef = useRef(false);
   const timerRef = useRef<number | null>(null);
   const mismatchTimerRef = useRef<number | null>(null);
+  const toneTimersRef = useRef<number[]>([]);
+  const timeLeftRef = useRef(roundSeconds);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
@@ -156,6 +158,14 @@ export const NativityMemoryGame: React.FC<NativityMemoryGameProps> = ({
   onWinRef.current = onWinRound;
   const rewardPointsRef = useRef(rewardPoints);
   rewardPointsRef.current = rewardPoints;
+
+  useEffect(() => {
+    if (gameState === 'TITLE_MENU') {
+      setTimeLeft(roundSeconds);
+      timeLeftRef.current = roundSeconds;
+      setCards(createShuffledDeck(targetPairs));
+    }
+  }, [gameState, roundSeconds, targetPairs]);
 
   const playTone = useCallback((freq: number, duration = 0.08, type: OscillatorType = 'sine') => {
     if (!soundEnabledRef.current) return;
@@ -191,6 +201,10 @@ export const NativityMemoryGame: React.FC<NativityMemoryGameProps> = ({
       window.clearTimeout(mismatchTimerRef.current);
       mismatchTimerRef.current = null;
     }
+    for (const id of toneTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    toneTimersRef.current = [];
   }, []);
 
   useEffect(() => {
@@ -204,6 +218,7 @@ export const NativityMemoryGame: React.FC<NativityMemoryGameProps> = ({
 
     clearTimers();
     lockBoardRef.current = false;
+    timeLeftRef.current = roundSeconds;
     setCards(createShuffledDeck(targetPairs));
     setSelectedIndices([]);
     setMatchedPairs(0);
@@ -213,16 +228,18 @@ export const NativityMemoryGame: React.FC<NativityMemoryGameProps> = ({
     setGameState('PLAYING');
 
     timerRef.current = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          clearTimers();
-          setResultVerse((v) => pickRandomBeirutVerse('loss', v?.id));
-          setGameState('LOST');
-          playTone(170, 0.22, 'sine');
-          return 0;
-        }
-        return prev - 1;
-      });
+      const next = timeLeftRef.current - 1;
+      if (next <= 0) {
+        timeLeftRef.current = 0;
+        clearTimers();
+        setTimeLeft(0);
+        setResultVerse((v) => pickRandomBeirutVerse('loss', v?.id));
+        setGameState('LOST');
+        playTone(170, 0.22, 'sine');
+        return;
+      }
+      timeLeftRef.current = next;
+      setTimeLeft(next);
     }, 1000);
   }, [clearTimers, dailyLimit, onConsumePlay, playTone, playsToday, roundSeconds, targetPairs]);
 
@@ -259,8 +276,10 @@ export const NativityMemoryGame: React.FC<NativityMemoryGameProps> = ({
         setResultVerse((v) => pickRandomBeirutVerse('win', v?.id));
         setGameState('WON');
         playTone(523.25, 0.09, 'triangle');
-        window.setTimeout(() => playTone(659.25, 0.09, 'triangle'), 90);
-        window.setTimeout(() => playTone(783.99, 0.16, 'triangle'), 180);
+        toneTimersRef.current = [
+          window.setTimeout(() => playTone(659.25, 0.09, 'triangle'), 90),
+          window.setTimeout(() => playTone(783.99, 0.16, 'triangle'), 180),
+        ];
         onWinRef.current(rewardPointsRef.current);
       }
     } else {

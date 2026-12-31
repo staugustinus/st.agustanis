@@ -173,6 +173,20 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
   );
 
   useEffect(() => {
+    prevRankRef.current = null;
+    setRankClimbNotice(null);
+    try {
+      setLastManualRefreshDate(
+        typeof window !== 'undefined'
+          ? localStorage.getItem(`yalla_lb_refresh_date_v1:${activeUser.id}`) || ''
+          : ''
+      );
+    } catch {
+      setLastManualRefreshDate('');
+    }
+  }, [activeUser.id]);
+
+  useEffect(() => {
     const curRank = activeUserRankEntry?.rank;
     if (!curRank) return;
     if (prevRankRef.current !== null && curRank < prevRankRef.current) {
@@ -802,21 +816,32 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
 
                   <div className="space-y-3.5">
                     {activeQuiz.questions.map((q, qIdx) => {
-                      const qText = (lang === 'ar' ? q.questionAr : q.questionEn) || q.questionAr;
-                      const options =
-                        (lang === 'ar' ? q.optionsAr : q.optionsEn).length > 0
-                          ? lang === 'ar'
-                            ? q.optionsAr
-                            : q.optionsEn
-                          : q.optionsAr;
+                      const qText = (lang === 'ar' ? q.questionAr : q.questionEn) || q.questionAr || q.questionEn;
+                      const rawPrimary = lang === 'ar' ? q.optionsAr : q.optionsEn;
+                      const rawFallback = lang === 'ar' ? q.optionsEn : q.optionsAr;
+                      const optCount = Math.max(q.optionsAr?.length || 0, q.optionsEn?.length || 0);
+                      const options = Array.from({ length: optCount }, (_, i) => ({
+                        text: rawPrimary?.[i]?.trim() || rawFallback?.[i]?.trim() || '',
+                        originalIndex: i,
+                      })).filter((o) => o.text.length > 0);
                       const selectedIdx = getAnswerForQuestion(q.source, q.id);
                       const isAnswered = typeof selectedIdx === 'number';
                       const isCorrect = isAnswered && selectedIdx === q.correctIndex;
+                      const isFutureQuestionLocked =
+                        config.dailyCalendarLock !== false &&
+                        q.source === 'gospel' &&
+                        typeof q.day === 'number' &&
+                        q.day > activeUserBreakdown.calendarMaxDay &&
+                        !isAnswered;
 
                       return (
                         <div
                           key={q.id}
-                          className="app-card border border-stone-200 dark:border-white/10 bg-white dark:bg-[#23191D] p-4 space-y-3"
+                          className={`app-card border p-4 space-y-3 ${
+                            isFutureQuestionLocked
+                              ? 'border-dashed border-stone-300 dark:border-white/15 bg-stone-50/70 dark:bg-black/20 opacity-80'
+                              : 'border-stone-200 dark:border-white/10 bg-white dark:bg-[#23191D]'
+                          }`}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="space-y-1">
@@ -825,10 +850,18 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
                                 {lang === 'ar' ? q.refLabelAr : q.refLabelEn}
                               </span>
                               <p className="text-xs sm:text-sm font-bold text-stone-900 dark:text-white leading-relaxed">
-                                {qText}
+                                {isFutureQuestionLocked
+                                  ? lang === 'ar'
+                                    ? `سؤال مقفول — يفتح في اليوم ${formatNumber(q.day!, 'ar')} حسب التاريخ`
+                                    : `Locked — unlocks on Day ${q.day}`
+                                  : qText}
                               </p>
                             </div>
-                            {isAnswered && (
+                            {isFutureQuestionLocked ? (
+                              <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-stone-500 dark:text-stone-400">
+                                <Lock className="w-3.5 h-3.5" />
+                              </span>
+                            ) : isAnswered && (
                               <span
                                 className={`shrink-0 inline-flex items-center gap-1 text-xs font-bold ${
                                   isCorrect
@@ -848,47 +881,49 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
                             )}
                           </div>
 
-                          <div className="space-y-2">
-                            {options.map((opt, optIdx) => {
-                              const isSelected = selectedIdx === optIdx;
-                              const isRightOpt = optIdx === q.correctIndex;
+                          {!isFutureQuestionLocked && (
+                            <div className="space-y-2">
+                              {options.map(({ text: opt, originalIndex: optIdx }) => {
+                                const isSelected = selectedIdx === optIdx;
+                                const isRightOpt = optIdx === q.correctIndex;
 
-                              let btnCls =
-                                'border-stone-200 dark:border-white/15 bg-stone-50 dark:bg-black/20 hover:border-[var(--accent)] text-stone-800 dark:text-stone-100';
-                              if (isAnswered) {
-                                if (isRightOpt) {
-                                  btnCls =
-                                    'border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 font-bold';
-                                } else if (isSelected && !isRightOpt) {
-                                  btnCls =
-                                    'border-rose-500 bg-rose-500/15 text-rose-800 dark:text-rose-200 font-bold';
-                                } else {
-                                  btnCls =
-                                    'border-stone-200/60 dark:border-white/10 opacity-65 text-stone-500 dark:text-stone-400';
+                                let btnCls =
+                                  'border-stone-200 dark:border-white/15 bg-stone-50 dark:bg-black/20 hover:border-[var(--accent)] text-stone-800 dark:text-stone-100';
+                                if (isAnswered) {
+                                  if (isRightOpt) {
+                                    btnCls =
+                                      'border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 font-bold';
+                                  } else if (isSelected && !isRightOpt) {
+                                    btnCls =
+                                      'border-rose-500 bg-rose-500/15 text-rose-800 dark:text-rose-200 font-bold';
+                                  } else {
+                                    btnCls =
+                                      'border-stone-200/60 dark:border-white/10 opacity-65 text-stone-500 dark:text-stone-400';
+                                  }
                                 }
-                              }
 
-                              return (
-                                <button
-                                  key={optIdx}
-                                  type="button"
-                                  disabled={isAnswered}
-                                  onClick={() => handleSelectAnswer(q.source, q.id, optIdx)}
-                                  className={`w-full min-h-[44px] px-3 py-2 app-control border text-start text-xs sm:text-sm flex items-center justify-between gap-2 transition-colors ${btnCls} ${
-                                    isAnswered ? 'cursor-default' : 'cursor-pointer'
-                                  }`}
-                                >
-                                  <span>{opt}</span>
-                                  {isAnswered && isRightOpt && (
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                  )}
-                                  {isAnswered && isSelected && !isRightOpt && (
-                                    <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
-                                  )}
-                                </button>
-                              );
-                            })}
-                          </div>
+                                return (
+                                  <button
+                                    key={optIdx}
+                                    type="button"
+                                    disabled={isAnswered}
+                                    onClick={() => handleSelectAnswer(q.source, q.id, optIdx)}
+                                    className={`w-full min-h-[44px] px-3 py-2 app-control border text-start text-xs sm:text-sm flex items-center justify-between gap-2 transition-colors ${btnCls} ${
+                                      isAnswered ? 'cursor-default' : 'cursor-pointer'
+                                    }`}
+                                  >
+                                    <span>{opt}</span>
+                                    {isAnswered && isRightOpt && (
+                                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                    )}
+                                    {isAnswered && isSelected && !isRightOpt && (
+                                      <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       );
                     })}

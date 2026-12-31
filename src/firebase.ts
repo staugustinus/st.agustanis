@@ -393,6 +393,11 @@ function sanitizeDailyGamePlays(plays?: Record<string, number>): Record<string, 
   if (!plays || typeof plays !== 'object') return out;
   const entries = Object.entries(plays)
     .filter(([, v]) => typeof v === 'number' && Number.isFinite(v) && v > 0)
+    .sort(([a], [b]) => {
+      const dateA = a.slice(-10);
+      const dateB = b.slice(-10);
+      return dateA < dateB ? -1 : dateA > dateB ? 1 : a.localeCompare(b);
+    })
     .slice(-120);
   for (const [k, v] of entries) {
     out[k.slice(0, 48)] = Math.min(100, Math.floor(v));

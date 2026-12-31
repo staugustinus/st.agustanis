@@ -147,8 +147,8 @@ export const CompetitionSection: React.FC<CompetitionSectionProps> = ({
             const resolvedOptions = Array.from({ length: optionCount }, (_, i) => {
               const primary = rawOptions?.[i]?.trim();
               const fb = fallbackOptions?.[i]?.trim();
-              return primary || fb || '';
-            }).filter((opt) => opt.length > 0);
+              return { text: primary || fb || '', originalIndex: i };
+            }).filter((opt) => opt.text.length > 0);
 
             const selectedIdx = answers[q.id];
             const isAnswered = typeof selectedIdx === 'number';
@@ -190,7 +190,7 @@ export const CompetitionSection: React.FC<CompetitionSectionProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {resolvedOptions.map((optText, optIdx) => {
+                  {resolvedOptions.map(({ text: optText, originalIndex: optIdx }) => {
                     const isThisSelected = selectedIdx === optIdx;
                     const isThisCorrect = optIdx === q.correctIndex;
 

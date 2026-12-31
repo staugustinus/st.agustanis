@@ -18,7 +18,7 @@ export const ProgressHeart: React.FC<ProgressHeartProps> = ({
   size,
   caption,
 }) => {
-  const clipId = useId();
+  const clipId = useId().replace(/:/g, '');
   const clamped = Math.max(0, Math.min(100, percent));
 
   const sizePx = size === 'sm' ? 76 : size === 'lg' ? 124 : 98;

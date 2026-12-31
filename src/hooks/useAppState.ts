@@ -247,8 +247,25 @@ function createInitialState(): AppState {
     const hash = window.location.hash;
     if (hash && hash.startsWith('#cfg=')) {
       const encoded = hash.slice(5);
-      const jsonStr = decodeURIComponent(escape(atob(encoded)));
-      importedConfig = JSON.parse(jsonStr);
+      const bin = atob(encoded);
+      const bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+      const jsonStr = new TextDecoder().decode(bytes);
+      const parsedCfg = JSON.parse(jsonStr) as Partial<AppConfig>;
+      if (parsedCfg && typeof parsedCfg === 'object') {
+        const sanitized: Partial<AppConfig> = { ...parsedCfg };
+        delete sanitized.adminPin;
+        if (typeof sanitized.logoDataUrl === 'string') {
+          const trimmedLogo = sanitized.logoDataUrl.trim();
+          const safeLogo =
+            trimmedLogo === '' ||
+            /^data:image\/(png|jpe?g|webp|gif|avif);base64,/i.test(trimmedLogo) ||
+            /^https:\/\//i.test(trimmedLogo);
+          if (!safeLogo) {
+            delete sanitized.logoDataUrl;
+          }
+        }
+        importedConfig = sanitized;
+      }
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     }
   } catch {
@@ -981,7 +998,9 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
             ? localExisting!.readerFontSize || 21
             : cloudLookup.data.readerFontSize || 21,
           planStartDate:
-            cloudLookup.data.planStartDate || localExisting?.planStartDate || getTodayDateString(),
+            cloudLookup.data.planStartDate ||
+            localExisting?.planStartDate ||
+            getEffectiveStartDate(stateRef.current.config.lentStartDate),
           createdAt: cloudLookup.data.createdAt || localExisting?.createdAt || new Date().toISOString(),
           updatedAt: Math.max(localTs, cloudTs),
         };
@@ -1240,6 +1259,9 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
   const toggleDayCompleted = useCallback(
     (day: number): { ok: boolean; missingQuizzes?: boolean } => {
       const alreadyDone = completedDays.includes(day);
+      if (!alreadyDone && dailyCalendarLockEnabled && day > calendarMaxDay) {
+        return { ok: false };
+      }
       if (!alreadyDone && state.config.sequentialLock) {
         const dayReadings = getDayPlan(day, readingPlan).readings;
         const missing = dayReadings.some(
@@ -1354,7 +1376,13 @@ export function useAppState(monitoringOpen = false, leaderboardOpen = false) {
         (u) => {
           const prevMap = { ...(u.dailyGamePlays || {}) };
           prevMap[playKey] = (prevMap[playKey] || 0) + 1;
-          const entries = Object.entries(prevMap).slice(-60);
+          const entries = Object.entries(prevMap)
+            .sort(([a], [b]) => {
+              const dateA = a.slice(-10);
+              const dateB = b.slice(-10);
+              return dateA < dateB ? -1 : dateA > dateB ? 1 : a.localeCompare(b);
+            })
+            .slice(-60);
           return {
             ...u,
             dailyGamePlays: Object.fromEntries(entries),

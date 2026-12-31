@@ -446,14 +446,14 @@ export const ParticipantFullProgressView: React.FC<ParticipantFullProgressViewPr
                       title={
                         ch.isFuture
                           ? lang === 'ar'
-                            ? `${g.nameAr} ${ch.num}: مقروء ومحفوظ ليوم قادم`
+                            ? `${g.nameAr} ${formatNumber(ch.num, 'ar')}: مقروء ومحفوظ ليوم قادم`
                             : `${g.nameEn} ${ch.num}: Read & preserved for upcoming date`
                           : ch.isRead
                           ? lang === 'ar'
-                            ? `${g.nameAr} ${ch.num}: مقروء`
+                            ? `${g.nameAr} ${formatNumber(ch.num, 'ar')}: مقروء`
                             : `${g.nameEn} ${ch.num}: Read`
                           : lang === 'ar'
-                          ? `${g.nameAr} ${ch.num}: لم يُقرأ بعد`
+                          ? `${g.nameAr} ${formatNumber(ch.num, 'ar')}: لم يُقرأ بعد`
                           : `${g.nameEn} ${ch.num}: Unread`
                       }
                       className={`w-6 h-5 rounded text-[10px] font-bold flex items-center justify-center ${

@@ -5,7 +5,9 @@ import {
   DEFAULT_COMPETITION_END_DATE,
   DEFAULT_COMPETITION_START_DATE,
   formatNumber,
+  getCalendarDayDiff,
   getDaysBetweenInclusive,
+  getTodayDateString,
 } from '../data/readingPlan';
 import type { HeroIconSize, Language, ThemeMode } from '../types';
 
@@ -25,12 +27,23 @@ interface BethlehemJourneyProps {
 }
 
 function formatShortMonthDay(dateStr: string, lang: Language): string {
-  const dt = new Date(`${dateStr}T00:00:00`);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dateStr || '').trim());
+  const dt = match
+    ? new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
+    : new Date(`${dateStr}T00:00:00Z`);
   if (Number.isNaN(dt.getTime())) return dateStr;
   return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-US', {
     day: 'numeric',
     month: 'short',
+    timeZone: 'UTC',
   }).format(dt);
+}
+
+function formatArabicDaysPhrase(days: number): string {
+  if (days === 1) return 'يوم واحد';
+  if (days === 2) return 'يومان';
+  if (days >= 3 && days <= 10) return `${formatNumber(days, 'ar')} أيام`;
+  return `${formatNumber(days, 'ar')} يوماً`;
 }
 
 /**
@@ -67,31 +80,36 @@ export const BethlehemJourney: React.FC<BethlehemJourneyProps> = ({
   const fastStart = lentStartDate || DEFAULT_COMPETITION_START_DATE;
   const fastEnd = lentEndDate || DEFAULT_COMPETITION_END_DATE;
   const fastTotalDays = Math.max(1, getDaysBetweenInclusive(fastStart, fastEnd));
+  const todayStr = getTodayDateString();
+  const isBeforeFast = todayStr < fastStart;
+  const isAfterFast = todayStr > fastEnd;
   const fastTodayDay = computeSuggestedDay(fastStart, fastTotalDays);
-
-  const joinOffsetDays =
-    userStartDate > fastStart
-      ? Math.min(
-          fastTotalDays - 1,
-          Math.max(0, getDaysBetweenInclusive(fastStart, userStartDate) - 1)
-        )
-      : 0;
+  const daysUntilFastStarts = isBeforeFast
+    ? Math.max(0, getCalendarDayDiff(todayStr, fastStart) ?? 0)
+    : 0;
+  const calendarRemainingDays = isAfterFast
+    ? 0
+    : isBeforeFast
+    ? fastTotalDays
+    : Math.max(0, fastTotalDays - fastTodayDay);
 
   const userPlanDays = Math.max(1, totalDays);
   const clampedUserDone = Math.max(0, Math.min(userPlanDays, completedDaysCount));
-  const hasArrived = clampedUserDone >= userPlanDays || percent >= 100;
+  const userCompletedAll = clampedUserDone >= userPlanDays || percent >= 100;
+  const hasArrived = userCompletedAll || isAfterFast;
 
-  const remainingFastSpan = Math.max(1, fastTotalDays - joinOffsetDays);
-  const journeyCompletedDays = hasArrived
+  const calendarCompletedDays = isBeforeFast
+    ? 0
+    : isAfterFast
     ? fastTotalDays
-    : Math.min(
-        fastTotalDays,
-        Math.round(joinOffsetDays + (clampedUserDone / userPlanDays) * remainingFastSpan)
-      );
-  const activeFastMarkerDay = Math.min(fastTotalDays, joinOffsetDays + currentDay);
+    : Math.min(fastTotalDays, fastTodayDay);
+  const activeFastMarkerDay = isBeforeFast
+    ? 1
+    : isAfterFast
+    ? fastTotalDays
+    : Math.min(fastTotalDays, fastTodayDay);
 
-  const progressRatio = hasArrived ? 1 : journeyCompletedDays / fastTotalDays;
-  const remainingDays = Math.max(0, fastTotalDays - journeyCompletedDays);
+  const progressRatio = hasArrived ? 1 : calendarCompletedDays / fastTotalDays;
 
   const { roadPathD, milestones } = useMemo(() => {
     const samples = 72;
@@ -110,8 +128,8 @@ export const BethlehemJourney: React.FC<BethlehemJourneyProps> = ({
         dayNum,
         x: p.x,
         y: p.y,
-        done: dayNum <= journeyCompletedDays,
-        isCurrent: dayNum === activeFastMarkerDay || dayNum === fastTodayDay,
+        done: dayNum <= calendarCompletedDays,
+        isCurrent: !isBeforeFast && dayNum === activeFastMarkerDay,
       };
     });
 
@@ -119,9 +137,9 @@ export const BethlehemJourney: React.FC<BethlehemJourneyProps> = ({
       roadPathD: pts.join(' '),
       milestones: stops,
     };
-  }, [isRtl, fastTotalDays, journeyCompletedDays, activeFastMarkerDay, fastTodayDay]);
+  }, [isRtl, fastTotalDays, calendarCompletedDays, activeFastMarkerDay, isBeforeFast]);
 
-  const travelerT = hasArrived ? 0.96 : progressRatio * 0.9;
+  const travelerT = hasArrived ? 0.96 : Math.min(0.94, progressRatio);
   const travelerPos = getRoadPoint(travelerT, isRtl);
   const bethlehemX = isRtl ? 82 : 518;
   const startX = isRtl ? 528 : 72;
@@ -130,6 +148,10 @@ export const BethlehemJourney: React.FC<BethlehemJourneyProps> = ({
   const magiX = isRtl ? 205 : 395;
   const startDateShort = formatShortMonthDay(fastStart, lang);
   const endDateShort = formatShortMonthDay(fastEnd, lang);
+
+  // Keep reading progress props referenced cleanly without affecting calendar animation
+  void currentDay;
+  void userStartDate;
 
   const containerWidthClass =
     size === 'sm' ? 'max-w-xl' : size === 'lg' ? 'max-w-4xl' : 'max-w-3xl';
@@ -189,8 +211,8 @@ export const BethlehemJourney: React.FC<BethlehemJourneyProps> = ({
           <div className="flex items-center gap-2 text-xs font-bold tabular-nums">
             <span className="text-[var(--accent)]">
               {isRtl
-                ? `${formatNumber(journeyCompletedDays, 'ar')} / ${formatNumber(fastTotalDays, 'ar')} يوماً`
-                : `${journeyCompletedDays} / ${fastTotalDays} Days`}
+                ? `${formatNumber(calendarCompletedDays, 'ar')} / ${formatNumber(fastTotalDays, 'ar')} يوماً`
+                : `${calendarCompletedDays} / ${fastTotalDays} Days`}
             </span>
             <span aria-hidden="true" className="text-stone-400 dark:text-stone-500">
               ·
@@ -211,8 +233,8 @@ export const BethlehemJourney: React.FC<BethlehemJourneyProps> = ({
             role="img"
             aria-label={
               isRtl
-                ? `رحلة مريم ويوسف إلى بيت لحم: تم اجتياز ${formatNumber(journeyCompletedDays, 'ar')} من ${formatNumber(fastTotalDays, 'ar')} يوماً`
-                : `Mary and Joseph journey to Bethlehem: ${journeyCompletedDays} of ${fastTotalDays} days`
+                ? `رحلة مريم ويوسف إلى بيت لحم: تم اجتياز ${formatNumber(calendarCompletedDays, 'ar')} من ${formatNumber(fastTotalDays, 'ar')} يوماً`
+                : `Mary and Joseph journey to Bethlehem: ${calendarCompletedDays} of ${fastTotalDays} days`
             }
           >
             <defs>
@@ -772,9 +794,21 @@ export const BethlehemJourney: React.FC<BethlehemJourneyProps> = ({
                 ? isRtl
                   ? 'اكتمل الطريق في بيت لحم!'
                   : 'Reached Bethlehem!'
+                : isBeforeFast
+                ? isRtl
+                  ? `يبدأ الصوم بعد ${formatArabicDaysPhrase(daysUntilFastStarts)}`
+                  : `Fast begins in ${daysUntilFastStarts} ${daysUntilFastStarts === 1 ? 'day' : 'days'}`
+                : isAfterFast
+                ? isRtl
+                  ? 'انتهى الصوم — عيد ميلاد مجيد!'
+                  : 'Fast completed — Merry Christmas!'
+                : calendarRemainingDays === 0
+                ? isRtl
+                  ? `اليوم ${formatNumber(fastTodayDay, 'ar')} من ${formatNumber(fastTotalDays, 'ar')} — اليوم الأخير في الصوم`
+                  : `Fast Day ${fastTodayDay} of ${fastTotalDays} — Final Day`
                 : isRtl
-                ? `اليوم ${formatNumber(fastTodayDay, 'ar')} من ${formatNumber(fastTotalDays, 'ar')} في الصوم · متبقّي ${formatNumber(remainingDays, 'ar')} يوماً للوصول`
-                : `Fast Day ${fastTodayDay} of ${fastTotalDays} · ${remainingDays} days to Bethlehem`}
+                ? `اليوم ${formatNumber(fastTodayDay, 'ar')} من ${formatNumber(fastTotalDays, 'ar')} في الصوم · متبقّي ${formatArabicDaysPhrase(calendarRemainingDays)} للوصول`
+                : `Fast Day ${fastTodayDay} of ${fastTotalDays} · ${calendarRemainingDays} ${calendarRemainingDays === 1 ? 'day' : 'days'} to Bethlehem`}
             </span>
             <span>
               {isRtl ? `بيت لحم · ${endDateShort}` : `Bethlehem · ${endDateShort}`}
